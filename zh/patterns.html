@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>cc-haha-main 模式与取舍</title>
+    <link rel="stylesheet" href="../styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="wrap topbar__inner">
+        <a class="brand" href="./index.html">cc-haha-main / Architecture Notebook</a>
+        <nav class="topnav">
+          <a href="./index.html">概览</a>
+          <a href="./runtime.html">运行时</a>
+          <a href="./memory.html">Memory</a>
+          <a class="is-active" href="./patterns.html">模式与取舍</a>
+          <a href="./models.html">模型与题</a>
+          <a href="./forked-agent.html">Forked Agent ★</a>
+          <span class="lang-switch">
+            <a href="../patterns.html" lang="ja">日本語</a>
+            <a class="is-lang-active" href="./patterns.html" lang="zh-CN">中文</a>
+          </span>
+        </nav>
+      </div>
+    </header>
+
+    <main class="wrap stack">
+      <section class="hero panel hero--narrow">
+        <div class="hero__copy">
+          <span class="eyebrow">Patterns And Costs</span>
+          <h1>真正值得学的，不只是模块划分，而是它处理复杂度的方式。</h1>
+          <p class="lead">
+            这页不再重复“有哪些模块”，而是总结我认为最值钱的架构模式，以及这些模式各自付出的代价。
+          </p>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="section-head">
+          <span class="eyebrow">Seven Patterns</span>
+          <h2>我会带走的 7 个模式</h2>
+        </div>
+
+        <div class="card-grid">
+          <article class="card">
+            <h3>1. 快路径优先于整洁入口</h3>
+            <p>
+              对大型 CLI 来说，冷启动时间就是产品体验。入口里带一点条件分支和动态导入，是合理的架构投资。
+            </p>
+          </article>
+
+          <article class="card">
+            <h3>2. 把 agent turn 建模成中心状态机</h3>
+            <p>
+              流式输出、工具调用、attachments、compact、stop hook
+              都围绕一个 query 内核组织，这比让逻辑散在 UI 和服务层更稳。
+            </p>
+          </article>
+
+          <article class="card">
+            <h3>3. 用受限 forked agent 复用能力</h3>
+            <p>
+              extract memories、session memory、autoDream
+              并没有各造一套“小框架”，而是复用统一的子代理运行原语。
+            </p>
+          </article>
+
+          <article class="card">
+            <h3>4. 附件与后台任务是主对话的减压阀</h3>
+            <p>
+              不把所有推理都塞进主 prompt，而是借 prefetch、attachment、background
+              task 和 compaction 管理上下文压力。
+            </p>
+          </article>
+
+          <article class="card">
+            <h3>5. 扩展统一抽象，边界各自收紧</h3>
+            <p>
+              工具、命令、skills、MCP prompt 都有统一接入面；但真正执行时，权限和环境仍按上下文严格收口。
+            </p>
+          </article>
+
+          <article class="card">
+            <h3>6. 文件系统是可解释的长期记忆底座</h3>
+            <p>
+              这比黑盒 memory store 更工程化，尤其适合终端 agent 和需要人工审计的场景。
+            </p>
+          </article>
+
+          <article class="card">
+            <h3>7. 安全围绕能力逃逸建模</h3>
+            <p>
+              真正危险的不是“某条命令名”，而是哪些规则会让系统失去区分读写、扩大权限面、跳过分类器。
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="section-head">
+          <span class="eyebrow">What Changed My Mind</span>
+          <h2>这次重查源码后，我比原来更重视的 4 点</h2>
+        </div>
+
+        <div class="note-grid">
+          <div class="note">
+            <strong>Forked agent 才是隐藏主角</strong>
+            <p>
+              以前我把它看成“多 Agent 功能的一部分”。现在我更倾向于把它看成内部通用执行基元。
+            </p>
+          </div>
+          <div class="note">
+            <strong>Memory 其实是上下文治理系统</strong>
+            <p>
+              尤其加上 session memory 和 compaction 以后，它不只是“记住东西”，而是在治理 prompt 负载。
+            </p>
+          </div>
+          <div class="note">
+            <strong>Stop hooks 不是边角料</strong>
+            <p>
+              它更像 turn lifecycle 的收尾总线，许多维护动作都挂在这一步。
+            </p>
+          </div>
+          <div class="note">
+            <strong>单页总览不够用</strong>
+            <p>
+              这种仓库如果没有“总览页 + 深挖页 + 取舍页”，读者很容易只记模块名，不记系统如何闭环。
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="section-head">
+          <span class="eyebrow">Tradeoffs</span>
+          <h2>这些模式付出的代价</h2>
+        </div>
+
+        <div class="table-wrap">
+          <table class="compare-table">
+            <thead>
+              <tr>
+                <th>模式</th>
+                <th>收益</th>
+                <th>代价</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>动态导入与 gate</td>
+                <td>启动更快，实验能力更强。</td>
+                <td>代码搜索和静态理解更困难，分支条件也更难穷尽。</td>
+              </tr>
+              <tr>
+                <td>中心 query 内核</td>
+                <td>运行时一致性更高，异常恢复更集中。</td>
+                <td>中心文件容易过大，维护者需要更强的全局心智模型。</td>
+              </tr>
+              <tr>
+                <td>forked agent 复用</td>
+                <td>后台能力复用率高，prompt cache 也能共享。</td>
+                <td>并发、权限、状态追踪必须非常克制，否则极易失控。</td>
+              </tr>
+              <tr>
+                <td>文件型 memory</td>
+                <td>透明、可读、可人工修正。</td>
+                <td>需要更多路径管理、frontmatter 约束和扫描逻辑。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="section-head">
+          <span class="eyebrow">Reading Routes</span>
+          <h2>我现在推荐的阅读顺序</h2>
+        </div>
+
+        <div class="card-grid card-grid--two">
+          <article class="card">
+            <h3>路线 A：先懂运行时</h3>
+            <p>先抓从定位到主回合的主链路，不要一上来扎进工具目录。</p>
+            <div class="ref-list">
+              <span class="ref-label">参照代码</span>
+              <span class="ref-chip"><code>README.md</code></span>
+              <span class="ref-chip"><code>src/entrypoints/cli.tsx</code></span>
+              <span class="ref-chip"><code>src/main.tsx</code></span>
+              <span class="ref-chip"><code>src/screens/REPL.tsx</code></span>
+              <span class="ref-chip"><code>src/query.ts</code></span>
+            </div>
+          </article>
+
+          <article class="card">
+            <h3>路线 B：想学 memory</h3>
+            <p>先看路径和提示词，再看扫描与检索，最后看抽取与 consolidation。</p>
+            <div class="ref-list">
+              <span class="ref-label">参照代码</span>
+              <span class="ref-chip"><code>src/memdir/paths.ts</code></span>
+              <span class="ref-chip"><code>src/memdir/memdir.ts</code></span>
+              <span class="ref-chip"><code>src/memdir/memoryScan.ts</code></span>
+              <span class="ref-chip"><code>src/memdir/findRelevantMemories.ts</code></span>
+              <span class="ref-chip"><code>src/services/extractMemories/extractMemories.ts</code></span>
+              <span class="ref-chip"><code>src/services/autoDream/autoDream.ts</code></span>
+            </div>
+          </article>
+
+          <article class="card">
+            <h3>路线 C：想学协议与扩展</h3>
+            <p>理解统一能力面，再看 content-driven extension 和协议适配。</p>
+            <div class="ref-list">
+              <span class="ref-label">参照代码</span>
+              <span class="ref-chip"><code>src/tools.ts</code></span>
+              <span class="ref-chip"><code>src/skills/loadSkillsDir.ts</code></span>
+              <span class="ref-chip"><code>src/services/mcp/client.ts</code></span>
+            </div>
+          </article>
+
+          <article class="card">
+            <h3>路线 D：想学远程与桥接</h3>
+            <p>先看 bridge 主体，再回到文档理解为什么能在不改上层协议的情况下替换执行层。</p>
+            <div class="ref-list">
+              <span class="ref-label">参照代码</span>
+              <span class="ref-chip"><code>src/bridge/bridgeMain.ts</code></span>
+              <span class="ref-chip"><code>docs/features/computer-use-architecture.md</code></span>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section class="panel panel--dense">
+        <div class="section-head">
+          <span class="eyebrow">Bottom Line</span>
+          <h2>最后的判断</h2>
+        </div>
+        <p>
+          这份代码真正稀缺的地方，不是“它功能很多”，而是它在不断把
+          <strong>主对话、后台任务、外部工具、长期记忆、权限边界</strong>
+          这些本来容易互相污染的能力，强行拉回到可控制的结构里。它不轻，但并不是无序地重。
+        </p>
+      </section>
+    </main>
+
+    <footer class="footer wrap">
+      <p>如果你想看“最重要的十个模型”和理解题，自测页在 <a href="./models.html">models.html</a>。</p>
+    </footer>
+  </body>
+</html>

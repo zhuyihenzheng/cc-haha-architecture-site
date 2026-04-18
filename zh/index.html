@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>cc-haha-main 架构导读</title>
+    <link rel="stylesheet" href="../styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="wrap topbar__inner">
+        <a class="brand" href="./index.html">cc-haha-main / Architecture Notebook</a>
+        <nav class="topnav">
+          <a class="is-active" href="./index.html">概览</a>
+          <a href="./runtime.html">运行时</a>
+          <a href="./memory.html">Memory</a>
+          <a href="./patterns.html">模式与取舍</a>
+          <a href="./models.html">模型与题</a>
+          <a href="./forked-agent.html">Forked Agent ★</a>
+          <span class="lang-switch">
+            <a href="../index.html" lang="ja">日本語</a>
+            <a class="is-lang-active" href="./index.html" lang="zh-CN">中文</a>
+          </span>
+        </nav>
+      </div>
+    </header>
+
+    <main class="wrap stack">
+      <section class="hero panel">
+        <div class="hero__copy">
+          <span class="eyebrow">Reframed Architecture Guide</span>
+          <h1>这不是“一个 CLI 项目”，而是一个大型终端 Agent Runtime。</h1>
+          <p class="lead">
+            更准确地说，它是一个以 <code>Bun + React/Ink</code> 为交互壳、以
+            <code>query loop</code> 为运行内核、以
+            <code>tools / skills / MCP / subagents / remote bridge</code> 为外延面的
+            TypeScript 工程。
+          </p>
+          <div class="chip-row">
+            <span class="chip">约 1910 个 TS/TSX 文件</span>
+            <span class="chip">约 87 个命令目录</span>
+            <span class="chip">约 44 个工具目录</span>
+            <span class="chip">约 148 份文档</span>
+          </div>
+        </div>
+
+      </section>
+
+      <section class="panel">
+        <div class="section-head">
+          <span class="eyebrow">Errata</span>
+          <h2>原页里需要修正的地方</h2>
+          <p>下面这些不是“完全相反”，而是原来的表达过于笼统，容易让人形成错误心智模型。</p>
+        </div>
+
+        <div class="card-grid card-grid--two">
+          <article class="card">
+            <h3><code>src/query.ts</code> 不只是 orchestration</h3>
+            <p>
+              它确实是编排核心，但还直接承担 memory prefetch、附件注入、token
+              阈值拦截、compact / recovery 例外分支、工具刷新、stop hook 收尾等职责。
+            </p>
+          </article>
+
+          <article class="card">
+            <h3>Memory 不是一个 <code>MEMORY.md</code> 功能</h3>
+            <p>
+              更准确的说法是：这里有一条以文件系统为底座的 memory pipeline，外加
+              session memory、agent memory、team memory 三个旁路变体。
+            </p>
+          </article>
+
+          <article class="card">
+            <h3>扩展面并不对称</h3>
+            <p>
+              Skills / MCP 更像扩展协议层；Bridge / Computer Use
+              更像执行与集成层；subagent 则是内部运行时复用。把它们全都并排为“插件能力”会失真。
+            </p>
+          </article>
+
+          <article class="card">
+            <h3>单页方式不适合这个仓库</h3>
+            <p>
+              这类仓库的信息密度太高，单页很容易把“总览、深挖、取舍”混在一起。拆页后，学习路径会清楚很多。
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="section-head">
+          <span class="eyebrow">Project Shape</span>
+          <h2>我现在对这个仓库的判断</h2>
+        </div>
+
+        <div class="card-grid card-grid--two">
+          <article class="card">
+            <h3>1. 它的真正主干是运行时，不是 UI</h3>
+            <p>
+              UI 很显眼，但核心设计价值在运行时组织层，而不是视图层。
+            </p>
+            <div class="ref-list">
+              <span class="ref-label">参照代码</span>
+              <span class="ref-chip"><code>src/query.ts</code></span>
+              <span class="ref-chip"><code>src/tools.ts</code></span>
+              <span class="ref-chip"><code>src/query/stopHooks.ts</code></span>
+            </div>
+          </article>
+
+          <article class="card">
+            <h3>2. 它大量复用“受限 forked agent”这套内部原语</h3>
+            <p>
+              memory extraction、session memory、autoDream
+              都不是独立框架，而是借同一套 forked agent / cache-safe params /
+              canUseTool 约束来实现。这是比“功能列表”更深的一层架构判断。
+            </p>
+          </article>
+
+          <article class="card">
+            <h3>3. 文件型 memory 是这里非常有代表性的设计选择</h3>
+            <p>
+              它没有把 memory 做成黑盒向量库，而是做成可读、可编辑、可审计、可走权限边界的文件树。这让终端 agent 的工程属性非常强。
+            </p>
+          </article>
+
+          <article class="card">
+            <h3>4. 安全不是附加层，而是贯穿式设计</h3>
+            <p>
+              从危险命令前缀识别，到 memory 写入目录的路径校验，再到 team memory
+              的 symlink containment，这个仓库对“能力逃逸”有持续建模。
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="section-head">
+          <span class="eyebrow">Navigation</span>
+          <h2>拆分后的阅读入口</h2>
+        </div>
+
+        <div class="page-grid">
+          <a class="page-card" href="./runtime.html">
+            <span class="page-card__eyebrow">Runtime</span>
+            <h3>运行时主链路</h3>
+            <p>
+              从 <code>cli.tsx</code> 到 <code>query.ts</code>，再到
+              stop hooks、tools、remote/bridge，重新梳理“它到底怎么跑”。
+            </p>
+          </a>
+
+          <a class="page-card" href="./memory.html">
+            <span class="page-card__eyebrow">Memory</span>
+            <h3>Memory 机制深挖</h3>
+            <p>
+              我把 memory 拆成主线 8 层，并单独分析 session memory、agent memory、team memory
+              如何在源码里落地。
+            </p>
+          </a>
+
+          <a class="page-card" href="./patterns.html">
+            <span class="page-card__eyebrow">Patterns</span>
+            <h3>值得学的模式与代价</h3>
+            <p>
+              不只讲“优点”，也讲哪些复杂度是有意付出的，哪些地方你应该学思路而不是照抄实现。
+            </p>
+          </a>
+
+          <a class="page-card" href="./models.html">
+            <span class="page-card__eyebrow">Models</span>
+            <h3>十个模型与十道题</h3>
+            <p>
+              把这份代码最重要的思维模型、最容易吵起来的争议点，以及真正检验理解力的问题整理成一页。
+            </p>
+          </a>
+
+          <a class="page-card" href="./forked-agent.html">
+            <span class="page-card__eyebrow">Deep Dive ★</span>
+            <h3>Forked Agent 深挖</h3>
+            <p>
+              这份代码最值得学习的架构基元。配有三张 SVG 架构图、九个调用方对照表、从契约到生命周期的完整源码走读。
+            </p>
+          </a>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="section-head">
+          <span class="eyebrow">My Take</span>
+          <h2>这份代码最值得学习的 3 个地方</h2>
+        </div>
+
+        <div class="step-grid step-grid--three">
+          <article class="step-card">
+            <span class="step-card__index">01</span>
+            <h3>快路径启动</h3>
+            <p>
+              入口先分流，再做动态导入和预取，而不是默认把全部能力塞进冷启动。
+            </p>
+          </article>
+
+          <article class="step-card">
+            <span class="step-card__index">02</span>
+            <h3>统一 query 内核</h3>
+            <p>
+              让流式输出、工具执行、compact、attachments、hook 收尾围绕一个中心状态机组织，而不是散到多个层。
+            </p>
+          </article>
+
+          <article class="step-card">
+            <span class="step-card__index">03</span>
+            <h3>上下文外包</h3>
+            <p>
+              通过 memory prefetch、session memory、forked agent、background
+              tasks 把“主对话不必实时承担的工作”移出主线程。
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <section class="panel panel--dense">
+        <div class="section-head">
+          <span class="eyebrow">Complexity</span>
+          <h2>也别忽略它的代价</h2>
+        </div>
+        <div class="note-grid">
+          <div class="note">
+            <strong>中心文件过重</strong>
+            <p>
+              <code>src/screens/REPL.tsx</code> 和 <code>src/query.ts</code>
+              都带有明显的“协调器膨胀”特征，理解门槛不低。
+            </p>
+          </div>
+          <div class="note">
+            <strong>feature gate 很多</strong>
+            <p>
+              动态 require 和 GrowthBook 开关改善了启动和实验灵活性，但也牺牲了静态可读性。
+            </p>
+          </div>
+          <div class="note">
+            <strong>memory 体系分散</strong>
+            <p>
+              它很强，但心智负担不小。真正理解之前，很容易把 auto memory、session memory、agent memory 混成一个概念。
+            </p>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer wrap">
+      <p>
+        修订时间：2026-04-16。结论基于本地源码、README 和仓库文档交叉检查；如果仓库继续变化，需要重新对照。
+      </p>
+    </footer>
+  </body>
+</html>

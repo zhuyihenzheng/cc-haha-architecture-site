@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>cc-haha-main ランタイム主経路</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="wrap topbar__inner">
+        <a class="brand" href="./index.html">cc-haha-main / Architecture Notebook</a>
+        <nav class="topnav">
+          <a href="./index.html">概要</a>
+          <a class="is-active" href="./runtime.html">ランタイム</a>
+          <a href="./memory.html">Memory</a>
+          <a href="./patterns.html">設計パターン</a>
+          <a href="./models.html">モデルと設問</a>
+          <a href="./forked-agent.html">Forked Agent ★</a>
+          <span class="lang-switch">
+            <a class="is-lang-active" href="./runtime.html" lang="ja">日本語</a>
+            <a href="./zh/runtime.html" lang="zh-CN">中文</a>
+          </span>
+        </nav>
+      </div>
+    </header>
+
+    <main class="wrap stack">
+      <section class="hero panel hero--narrow">
+        <div class="hero__copy">
+          <span class="eyebrow">Runtime Spine</span>
+          <h1>CLI 起動から stop hooks まで、turn runtime はどう閉じているのか</h1>
+          <p class="lead">
+            1 本だけ主線を掴むなら、<code>起動分流 → context 組み立て → REPL 容器 → query 内核 → tools / attachments → stop hooks</code>
+            の順で追うのが一番速いです。
+          </p>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="section-head">
+          <span class="eyebrow">Execution Path</span>
+          <h2>主な 6 段</h2>
+        </div>
+
+        <div class="step-grid">
+          <article class="step-card">
+            <span class="step-card__index">01</span>
+            <h3>CLI の fast path 分流</h3>
+            <p>version、bridge、daemon、MCP server などの軽いモードを先に処理してから本体を読み込みます。</p>
+            <div class="ref-list">
+              <span class="ref-label">参照コード</span>
+              <span class="ref-chip"><code>src/entrypoints/cli.tsx</code></span>
+            </div>
+          </article>
+
+          <article class="step-card">
+            <span class="step-card__index">02</span>
+            <h3>主アプリの装配</h3>
+            <p>config と slow I/O を先読みし、commands、tools、session、permission をまとめて runtime context にします。</p>
+            <div class="ref-list">
+              <span class="ref-label">参照コード</span>
+              <span class="ref-chip"><code>src/main.tsx</code></span>
+            </div>
+          </article>
+
+          <article class="step-card">
+            <span class="step-card__index">03</span>
+            <h3>REPL は UI 以上のもの</h3>
+            <p>message、task、permission、IDE、remote、session recovery を持つアプリケーション殻です。</p>
+            <div class="ref-list">
+              <span class="ref-label">参照コード</span>
+              <span class="ref-chip"><code>src/screens/REPL.tsx</code></span>
+            </div>
+          </article>
+
+          <article class="step-card">
+            <span class="step-card__index">04</span>
+            <h3>query が 1 turn を前進させる</h3>
+            <p>streaming、tool use、attachment、compact、recovery を async generator と状態遷移でまとめています。</p>
+            <div class="ref-list">
+              <span class="ref-label">参照コード</span>
+              <span class="ref-chip"><code>src/query.ts</code></span>
+            </div>
+          </article>
+
+          <article class="step-card">
+            <span class="step-card__index">05</span>
+            <h3>tools と attachments が視野を決める</h3>
+            <p>モデルが「何を見られるか」と「何を実行できるか」はここで決まります。</p>
+            <div class="ref-list">
+              <span class="ref-label">参照コード</span>
+              <span class="ref-chip"><code>src/tools.ts</code></span>
+              <span class="ref-chip"><code>src/utils/attachments.ts</code></span>
+            </div>
+          </article>
+
+          <article class="step-card">
+            <span class="step-card__index">06</span>
+            <h3>stop hooks と background 収尾</h3>
+            <p>条件が揃ったときだけ、extract memories、autoDream、prompt suggestion、cleanup が turn の最後にぶら下がります。</p>
+            <div class="ref-list">
+              <span class="ref-label">参照コード</span>
+              <span class="ref-chip"><code>src/query/stopHooks.ts</code></span>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="section-head">
+          <span class="eyebrow">Why Query Is Heavy</span>
+          <h2><code>query</code> を軽く見てはいけない理由</h2>
+        </div>
+
+        <div class="callout">
+          <p>
+            正確には <strong>turn 単位の中心状態機</strong> です。単なる orchestration layer と呼ぶと、
+            ここが持っている不変条件を見落とします。
+          </p>
+        </div>
+
+        <div class="card-grid card-grid--two">
+          <article class="card">
+            <h3>API 呼び出しラッパではない</h3>
+            <p>query は stream、tool batches、queued command、attachment consume、failure recovery を回し続けます。</p>
+          </article>
+
+          <article class="card">
+            <h3>memory prefetch も直接抱える</h3>
+            <p><code>startRelevantMemoryPrefetch()</code> は turn 開始時に発火し、後段で零待ち消費されます。</p>
+          </article>
+
+          <article class="card">
+            <h3>compact 例外を知っている</h3>
+            <p><code>compact</code> と <code>session_memory</code> を普通の blocking-limit に掛けると自己停止するため、例外が必要です。</p>
+          </article>
+
+          <article class="card">
+            <h3>stop hooks までを turn 完了として扱う</h3>
+            <p>モデルが話し終えた時点では終わりません。整合性の取れた収尾まで含めて 1 turn です。</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="section-head">
+          <span class="eyebrow">Module Map</span>
+          <h2>ランタイムを支える面</h2>
+        </div>
+
+        <div class="card-grid">
+          <article class="card">
+            <h3>起動戦略</h3>
+            <p>fast path、conditional import、early prefetch が初期体験を左右します。</p>
+            <div class="ref-list">
+              <span class="ref-label">参照コード</span>
+              <span class="ref-chip"><code>src/entrypoints/cli.tsx</code></span>
+              <span class="ref-chip"><code>src/main.tsx</code></span>
+            </div>
+          </article>
+
+          <article class="card">
+            <h3>REPL shell</h3>
+            <p>terminal UI を単なる表示ではなく、権限・タスク・remote 操作のコンソールとして扱っています。</p>
+            <div class="ref-list">
+              <span class="ref-label">参照コード</span>
+              <span class="ref-chip"><code>src/screens/REPL.tsx</code></span>
+            </div>
+          </article>
+
+          <article class="card">
+            <h3>Tool surface</h3>
+            <p>能力の登録を統一しておくことで、permission と prompt cache を一箇所で整えやすくなります。</p>
+            <div class="ref-list">
+              <span class="ref-label">参照コード</span>
+              <span class="ref-chip"><code>src/tools.ts</code></span>
+              <span class="ref-chip"><code>src/tools/</code></span>
+            </div>
+          </article>
+
+          <article class="card">
+            <h3>Subagent runtime</h3>
+            <p>agent は単なる multi-chat ではなく、境界付き実行コンテナとして設計されています。</p>
+            <div class="ref-list">
+              <span class="ref-label">参照コード</span>
+              <span class="ref-chip"><code>src/utils/forkedAgent.ts</code></span>
+              <span class="ref-chip"><code>src/tools/AgentTool/runAgent.ts</code></span>
+            </div>
+          </article>
+
+          <article class="card">
+            <h3>MCP integration</h3>
+            <p>transport、auth、session invalidation、result storage を local tools と同じ世界に寄せています。</p>
+            <div class="ref-list">
+              <span class="ref-label">参照コード</span>
+              <span class="ref-chip"><code>src/services/mcp/client.ts</code></span>
+            </div>
+          </article>
+
+          <article class="card">
+            <h3>Remote / Bridge</h3>
+            <p>上位の protocol は安定させつつ、下位の実行層を差し替えられるようにしています。</p>
+            <div class="ref-list">
+              <span class="ref-label">参照コード</span>
+              <span class="ref-chip"><code>src/bridge/bridgeMain.ts</code></span>
+              <span class="ref-chip"><code>docs/features/computer-use-architecture.md</code></span>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="section-head">
+          <span class="eyebrow">Entrypoints</span>
+          <h2>先に読むと効く入口</h2>
+        </div>
+        <div class="ref-list ref-list--wide">
+          <span class="ref-label">参照コード</span>
+          <span class="ref-chip"><code>README.md</code></span>
+          <span class="ref-chip"><code>src/entrypoints/cli.tsx</code></span>
+          <span class="ref-chip"><code>src/main.tsx</code></span>
+          <span class="ref-chip"><code>src/screens/REPL.tsx</code></span>
+          <span class="ref-chip"><code>src/query.ts</code></span>
+          <span class="ref-chip"><code>src/utils/attachments.ts</code></span>
+          <span class="ref-chip"><code>src/query/stopHooks.ts</code></span>
+          <span class="ref-chip"><code>src/tools.ts</code></span>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="section-head">
+          <span class="eyebrow">Tradeoff</span>
+          <h2>学ぶべき点と、そのまま真似しない点</h2>
+        </div>
+
+        <div class="table-wrap">
+          <table class="compare-table">
+            <thead>
+              <tr>
+                <th>観点</th>
+                <th>学ぶ価値</th>
+                <th>そのまま移植しない方がいい点</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>起動</td>
+                <td>fast path 分流と early prefetch は大規模 CLI では効きます。</td>
+                <td>小さなツールにまで同じ複雑さを先回り導入する必要はありません。</td>
+              </tr>
+              <tr>
+                <td>query kernel</td>
+                <td>中心状態機に寄せる設計は turn の整合性を保ちやすいです。</td>
+                <td>中心ファイルの肥大化は早めに sub-coordinator へ逃がした方が保守しやすいです。</td>
+              </tr>
+              <tr>
+                <td>feature gate</td>
+                <td>性能最適化や実験切り替えには強いです。</td>
+                <td>観測と掃除の仕組みがないまま gate を増やすと可読性が急落します。</td>
+              </tr>
+              <tr>
+                <td>subagent reuse</td>
+                <td>背景処理を forked agent として再利用するのは非常に強いです。</td>
+                <td>permission と task tracking が弱いままやると、暗黙並列の温床になります。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer wrap">
+      <p>より詳細な中国語版は <a href="./zh/runtime.html">zh/runtime.html</a> にあります。</p>
+    </footer>
+  </body>
+</html>

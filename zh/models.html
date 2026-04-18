@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>cc-haha-main 模型与理解题</title>
+    <link rel="stylesheet" href="../styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="wrap topbar__inner">
+        <a class="brand" href="./index.html">cc-haha-main / Architecture Notebook</a>
+        <nav class="topnav">
+          <a href="./index.html">概览</a>
+          <a href="./runtime.html">运行时</a>
+          <a href="./memory.html">Memory</a>
+          <a href="./patterns.html">模式与取舍</a>
+          <a class="is-active" href="./models.html">模型与题</a>
+          <a href="./forked-agent.html">Forked Agent ★</a>
+          <span class="lang-switch">
+            <a href="../models.html" lang="ja">日本語</a>
+            <a class="is-lang-active" href="./models.html" lang="zh-CN">中文</a>
+          </span>
+        </nav>
+      </div>
+    </header>
+
+    <main class="wrap stack">
+      <section class="hero panel hero--narrow">
+        <div class="hero__copy">
+          <span class="eyebrow">Mental Models</span>
+          <h1>真正理解这份代码，靠的不是记住模块名，而是抓住它的工作模型。</h1>
+          <p class="lead">
+            这页把我认为最重要的 10 个思维模型、最容易吵起来的 3 个争议点，以及
+            10 道能区分“理解”和“背过”的问题放在一起。
+          </p>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="section-head">
+          <span class="eyebrow">Ten Models</span>
+          <h2>这份源码最重要的 10 个思维模型</h2>
+        </div>
+
+        <div class="card-grid card-grid--two">
+          <article class="card">
+            <h3>1. Runtime-first，不是 UI-first</h3>
+            <p>终端 UI 是壳，真正的主干在 query、tools、stop hooks 和 background services。</p>
+            <div class="ref-list">
+              <span class="ref-label">参照代码</span>
+              <span class="ref-chip"><code>src/query.ts</code></span>
+              <span class="ref-chip"><code>src/tools.ts</code></span>
+              <span class="ref-chip"><code>src/query/stopHooks.ts</code></span>
+            </div>
+          </article>
+
+          <article class="card">
+            <h3>2. 单回合状态机</h3>
+            <p>一次 turn 不是一个 API call，而是一连串流式事件、工具调用、附件注入与恢复分支。</p>
+            <div class="ref-list">
+              <span class="ref-label">参照代码</span>
+              <span class="ref-chip"><code>src/query.ts</code></span>
+            </div>
+          </article>
+
+          <article class="card">
+            <h3>3. 快路径启动</h3>
+            <p>先分流模式，再加载能力；大型 CLI 的首屏时间本身就是架构问题。</p>
+            <div class="ref-list">
+              <span class="ref-label">参照代码</span>
+              <span class="ref-chip"><code>src/entrypoints/cli.tsx</code></span>
+              <span class="ref-chip"><code>src/main.tsx</code></span>
+            </div>
+          </article>
+
+          <article class="card">
+            <h3>4. 能力统一注册，执行按上下文收口</h3>
+            <p>扩展面可以统一，但可见能力必须继续受权限、环境和 feature gate 约束。</p>
+            <div class="ref-list">
+              <span class="ref-label">参照代码</span>
+              <span class="ref-chip"><code>src/tools.ts</code></span>
+              <span class="ref-chip"><code>src/skills/loadSkillsDir.ts</code></span>
+              <span class="ref-chip"><code>src/services/mcp/client.ts</code></span>
+            </div>
+          </article>
+
+          <article class="card">
+            <h3>5. Forked agent 是内部通用原语</h3>
+            <p>Subagent 只是表象，更深层是很多后台能力都在复用受限子代理执行。</p>
+            <div class="ref-list">
+              <span class="ref-label">参照代码</span>
+              <span class="ref-chip"><code>src/utils/forkedAgent.ts</code></span>
+              <span class="ref-chip"><code>src/tools/AgentTool/runAgent.ts</code></span>
+              <span class="ref-chip"><code>src/services/extractMemories/extractMemories.ts</code></span>
+            </div>
+          </article>
+
+          <article class="card">
+            <h3>6. 上下文是预算，不是无限空间</h3>
+            <p>memory prefetch、session memory、compaction 都是在治理 prompt 负载和回合成本。</p>
+            <div class="ref-list">
+              <span class="ref-label">参照代码</span>
+              <span class="ref-chip"><code>src/utils/attachments.ts</code></span>
+              <span class="ref-chip"><code>src/services/SessionMemory/sessionMemory.ts</code></span>
+              <span class="ref-chip"><code>src/services/compact/autoCompact.ts</code></span>
+            </div>
+          </article>
+
+          <article class="card">
+            <h3>7. Memory 是文件分层系统，不是黑盒存储</h3>
+            <p>它的价值在可读、可审计、可编辑、可走权限边界，而不是“看起来很智能”。</p>
+            <div class="ref-list">
+              <span class="ref-label">参照代码</span>
+              <span class="ref-chip"><code>src/memdir/paths.ts</code></span>
+              <span class="ref-chip"><code>src/memdir/memdir.ts</code></span>
+              <span class="ref-chip"><code>src/services/autoDream/autoDream.ts</code></span>
+            </div>
+          </article>
+
+          <article class="card">
+            <h3>8. Stop hook 是回合闭环的一部分</h3>
+            <p>回合结束不只是模型停止输出；在允许模式和对应 gate 下，还可能包括 memory extraction、cleanup 和后台维护。</p>
+            <div class="ref-list">
+              <span class="ref-label">参照代码</span>
+              <span class="ref-chip"><code>src/query/stopHooks.ts</code></span>
+            </div>
+          </article>
+
+          <article class="card">
+            <h3>9. 安全围绕能力逃逸建模</h3>
+            <p>真正要防的是权限边界扩大、目录逃逸、解释器前缀绕过和 symlink 漏洞。</p>
+            <div class="ref-list">
+              <span class="ref-label">参照代码</span>
+              <span class="ref-chip"><code>src/utils/permissions/permissionSetup.ts</code></span>
+              <span class="ref-chip"><code>src/memdir/teamMemPaths.ts</code></span>
+            </div>
+          </article>
+
+          <article class="card">
+            <h3>10. 上层边界稳定，底层执行可替换</h3>
+            <p>Remote / Bridge / Computer Use 最可学的地方，是“尽量稳接口，允许换执行层”。</p>
+            <div class="ref-list">
+              <span class="ref-label">参照代码</span>
+              <span class="ref-chip"><code>src/bridge/bridgeMain.ts</code></span>
+              <span class="ref-chip"><code>docs/features/computer-use-architecture.md</code></span>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="section-head">
+          <span class="eyebrow">Three Debates</span>
+          <h2>这份代码最容易吵起来的 3 个方面</h2>
+          <p>这一节是我基于源码结构做的评审视角判断，不是 issue 统计或仓库作者自己写下来的“官方争议清单”。</p>
+        </div>
+
+        <div class="card-grid">
+          <article class="card">
+            <h3>1. 大内核 <code>query</code> vs 更细服务拆分</h3>
+            <p><strong>支持大内核的最硬论据：</strong>turn 级不变量必须放在一起，否则 token 阈值、attachments、tool use、compact、recovery 很容易互相打架。</p>
+            <p><strong>反对方的最硬论据：</strong>中心文件一旦过重，维护者会越来越依赖“老作者脑内模型”，局部改动也可能影响全局回合语义。</p>
+            <div class="ref-list">
+              <span class="ref-label">参照代码</span>
+              <span class="ref-chip"><code>src/query.ts</code></span>
+            </div>
+          </article>
+
+          <article class="card">
+            <h3>2. 大量复用 forked agent vs 每个后台功能单独实现</h3>
+            <p><strong>支持复用的最硬论据：</strong>能共享 prompt cache、工具系统、消息模型和权限约束，避免平行造多个半成品 runtime。</p>
+            <p><strong>反对方的最硬论据：</strong>本该偏确定性的维护逻辑被 prompt 和模型行为部分支配后，debug 难度会显著上升。</p>
+            <div class="ref-list">
+              <span class="ref-label">参照代码</span>
+              <span class="ref-chip"><code>src/utils/forkedAgent.ts</code></span>
+              <span class="ref-chip"><code>src/services/extractMemories/extractMemories.ts</code></span>
+              <span class="ref-chip"><code>src/services/autoDream/autoDream.ts</code></span>
+            </div>
+          </article>
+
+          <article class="card">
+            <h3>3. 文件型 memory vs 向量/结构化 memory</h3>
+            <p><strong>支持文件型的最硬论据：</strong>可读、可审计、可人工修复、可纳入权限边界，非常适合终端 agent。</p>
+            <p><strong>反对方的最硬论据：</strong>召回质量更依赖 frontmatter 和 prompt 设计，逻辑也更分散，长期维护复杂度不低。</p>
+            <div class="ref-list">
+              <span class="ref-label">参照代码</span>
+              <span class="ref-chip"><code>src/memdir/memdir.ts</code></span>
+              <span class="ref-chip"><code>src/memdir/memoryScan.ts</code></span>
+              <span class="ref-chip"><code>src/memdir/findRelevantMemories.ts</code></span>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="section-head">
+          <span class="eyebrow">Ten Questions</span>
+          <h2>10 道能检验是否真的理解的题</h2>
+          <p>这些题故意避免“在哪个文件”式死记硬背，重点看你能不能解释约束、因果和失败模式。</p>
+        </div>
+
+        <div class="card-grid card-grid--two">
+          <article class="card">
+            <h3>1. 为什么 <code>compact</code> 和 <code>session_memory</code> 需要 blocking-limit 例外？</h3>
+            <p><strong>看点：</strong>能不能说出“压缩代理自己被上下文阈值卡死”的死锁问题。</p>
+          </article>
+
+          <article class="card">
+            <h3>2. relevant memory 为什么要预取，而不是同步查完再发主模型？</h3>
+            <p><strong>看点：</strong>隐藏延迟、减少 turn 阻塞、以及去重逻辑如何配合。</p>
+          </article>
+
+          <article class="card">
+            <h3>3. auto memory、session memory、agent memory、team memory 的边界分别是什么？</h3>
+            <p><strong>看点：</strong>能不能把生命周期、作用域、落盘位置和用途区分开。</p>
+          </article>
+
+          <article class="card">
+            <h3>4. 为什么 <code>MEMORY.md</code> 被设计成索引，而不是正文仓库？</h3>
+            <p><strong>看点：</strong>能不能同时讲到截断、审计、可维护性和召回成本。</p>
+          </article>
+
+          <article class="card">
+            <h3>5. 如果新增一个高风险写工具，最少要检查哪几层才能避免误开放？</h3>
+            <p><strong>看点：</strong>工具注册、权限模型、REPL wrapper、forked-agent 约束是否都考虑到了。</p>
+          </article>
+
+          <article class="card">
+            <h3>6. 为什么 <code>extractMemories</code> 和 <code>autoDream</code> 共享同一套 <code>canUseTool</code> 边界？</h3>
+            <p><strong>看点：</strong>看你是否理解“复用的不只是代码，而是安全策略”。</p>
+          </article>
+
+          <article class="card">
+            <h3>7. team memory 为什么要做 <code>realpathDeepestExisting()</code>？</h3>
+            <p><strong>看点：</strong>如果只做字符串前缀判断，能否指出 symlink 逃逸路径。</p>
+          </article>
+
+          <article class="card">
+            <h3>8. 为什么新入口模式不该直接顶层 import 整个应用？</h3>
+            <p><strong>看点：</strong>能不能从冷启动和快路径分流角度解释，而不是只说“性能更好”。</p>
+          </article>
+
+          <article class="card">
+            <h3>9. stop hooks 为什么不是可有可无的附加插件？</h3>
+            <p><strong>看点：</strong>能不能把“回合完成语义”和后台维护动作联系起来。</p>
+          </article>
+
+          <article class="card">
+            <h3>10. 当用户 @ 到某个已配置 memory scope 的 agent，为什么 relevant memory 检索要切到 agent memory？</h3>
+            <p><strong>看点：</strong>看你是否真的理解上下文隔离和角色专属记忆，而不是只会背函数名。</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="panel panel--dense">
+        <div class="section-head">
+          <span class="eyebrow">Bottom Line</span>
+          <h2>这页真正想让你抓住的结论</h2>
+        </div>
+        <p>
+          这份代码最难学的地方，不是文件多，而是它把<strong>主对话、后台子代理、长期记忆、权限约束、远程执行</strong>都塞进了同一个 runtime 世界观里。
+          如果你抓住上面这 10 个模型，再去读模块，速度会比从目录树硬啃快很多。
+        </p>
+      </section>
+    </main>
+
+    <footer class="footer wrap">
+      <p>这页适合自测。你也可以先看 <a href="./runtime.html">runtime.html</a> 和 <a href="./memory.html">memory.html</a> 再回来答题。</p>
+    </footer>
+  </body>
+</html>

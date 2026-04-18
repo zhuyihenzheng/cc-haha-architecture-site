@@ -1,0 +1,560 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>cc-haha-main Memory 机制深挖</title>
+    <link rel="stylesheet" href="../styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="wrap topbar__inner">
+        <a class="brand" href="./index.html">cc-haha-main / Architecture Notebook</a>
+        <nav class="topnav">
+          <a href="./index.html">概览</a>
+          <a href="./runtime.html">运行时</a>
+          <a class="is-active" href="./memory.html">Memory</a>
+          <a href="./patterns.html">模式与取舍</a>
+          <a href="./models.html">模型与题</a>
+          <a href="./forked-agent.html">Forked Agent ★</a>
+          <span class="lang-switch">
+            <a href="../memory.html" lang="ja">日本語</a>
+            <a class="is-lang-active" href="./memory.html" lang="zh-CN">中文</a>
+          </span>
+        </nav>
+      </div>
+    </header>
+
+    <main class="wrap stack">
+      <section class="hero panel hero--narrow">
+        <div class="hero__copy">
+          <span class="eyebrow">Memory System</span>
+          <h1>这套 memory 机制，如果只谈 auto memory 主线，我认为至少有 8 层。</h1>
+          <p class="lead">
+            原页漏掉的关键点就在这里：它不是“有个 <code>MEMORY.md</code> 文件”，而是
+            <strong>路径解析、提示词注入、扫描、检索、prefetch、抽取、consolidation、权限边界</strong>
+            叠出来的完整子系统。除此之外，还有 session memory、agent memory、team memory 三个旁路变体。
+          </p>
+          <div class="callout callout--compact">
+            <p>
+              先说明边界：下面这 8 层是我用来理解“默认设计图”的结构，不表示每次运行都会无条件触发。
+              其中 prefetch、extract memories、AutoDream、session memory 都受 feature gate、querySource、remote/KAIROS 模式或上下文条件控制。
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="section-head">
+          <span class="eyebrow">Eight Layers</span>
+          <h2>auto memory 主线 8 层</h2>
+        </div>
+
+        <div class="layer-grid">
+          <article class="layer-card">
+            <span class="layer-card__index">1</span>
+            <h3>开关与根路径</h3>
+            <p>控制 memory 是否启用，以及最终落到哪个目录。</p>
+            <div class="ref-list">
+              <span class="ref-label">参照代码</span>
+              <span class="ref-chip"><code>src/memdir/paths.ts</code></span>
+              <span class="ref-chip"><code>isAutoMemoryEnabled()</code></span>
+              <span class="ref-chip"><code>getAutoMemPath()</code></span>
+            </div>
+          </article>
+
+          <article class="layer-card">
+            <span class="layer-card__index">2</span>
+            <h3>提示词与索引注入</h3>
+            <p>把 memory 规则和 <code>MEMORY.md</code> 索引注入系统提示词。</p>
+            <div class="ref-list">
+              <span class="ref-label">参照代码</span>
+              <span class="ref-chip"><code>src/memdir/memdir.ts</code></span>
+              <span class="ref-chip"><code>buildMemoryLines()</code></span>
+              <span class="ref-chip"><code>truncateEntrypointContent()</code></span>
+            </div>
+          </article>
+
+          <article class="layer-card">
+            <span class="layer-card__index">3</span>
+            <h3>目录扫描</h3>
+            <p>读取 topic files 的 frontmatter，并产出 manifest。</p>
+            <div class="ref-list">
+              <span class="ref-label">参照代码</span>
+              <span class="ref-chip"><code>src/memdir/memoryScan.ts</code></span>
+              <span class="ref-chip"><code>scanMemoryFiles()</code></span>
+              <span class="ref-chip"><code>formatMemoryManifest()</code></span>
+            </div>
+          </article>
+
+          <article class="layer-card">
+            <span class="layer-card__index">4</span>
+            <h3>相关性选择</h3>
+            <p>不是全文搜索，而是“扫描 header 后再让模型选最相关文件”。</p>
+            <div class="ref-list">
+              <span class="ref-label">参照代码</span>
+              <span class="ref-chip"><code>src/memdir/findRelevantMemories.ts</code></span>
+            </div>
+          </article>
+
+          <article class="layer-card">
+            <span class="layer-card__index">5</span>
+            <h3>Query 内预取与注入</h3>
+            <p>如果相关 gate 打开，会在主回合并发预取 relevant memories，并在 post-tools 阶段零等待消费。</p>
+            <div class="ref-list">
+              <span class="ref-label">参照代码</span>
+              <span class="ref-chip"><code>src/utils/attachments.ts</code></span>
+              <span class="ref-chip"><code>src/query.ts</code></span>
+            </div>
+          </article>
+
+          <article class="layer-card">
+            <span class="layer-card__index">6</span>
+            <h3>回合后抽取</h3>
+            <p>当 `EXTRACT_MEMORIES` 与运行条件都成立、且主代理未主动写 memory 时，用受限 forked agent 在 stop hook 后补抽。</p>
+            <div class="ref-list">
+              <span class="ref-label">参照代码</span>
+              <span class="ref-chip"><code>src/services/extractMemories/extractMemories.ts</code></span>
+            </div>
+          </article>
+
+          <article class="layer-card">
+            <span class="layer-card__index">7</span>
+            <h3>后台 consolidation</h3>
+            <p>当 AutoDream gate 打开且模式允许时，再按时间门槛和 session 数量触发 consolidation。</p>
+            <div class="ref-list">
+              <span class="ref-label">参照代码</span>
+              <span class="ref-chip"><code>src/services/autoDream/autoDream.ts</code></span>
+            </div>
+          </article>
+
+          <article class="layer-card">
+            <span class="layer-card__index">8</span>
+            <h3>权限与安全边界</h3>
+            <p>路径校验、受限工具、主代理与抽取代理互斥、team memory 的 symlink containment。</p>
+            <div class="ref-list">
+              <span class="ref-label">参照代码</span>
+              <span class="ref-chip"><code>src/memdir/paths.ts</code></span>
+              <span class="ref-chip"><code>src/memdir/teamMemPaths.ts</code></span>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="section-head">
+          <span class="eyebrow">Timeline</span>
+          <h2>一次主回合里 memory 是怎么参与的</h2>
+        </div>
+
+        <div class="step-grid">
+          <article class="step-card">
+            <span class="step-card__index">A</span>
+            <h3>系统提示词先带上索引</h3>
+            <p>
+              <code>MEMORY.md</code> 不是正文仓库，而是索引入口。它会先被截断到
+              200 行 / 25KB 以内，再作为 memory 入口注入 prompt。
+            </p>
+          </article>
+
+          <article class="step-card">
+            <span class="step-card__index">B</span>
+            <h3>query 启动 relevant memory prefetch</h3>
+            <p>
+              在 auto-memory 与 prefetch gate 都打开、而且当前输入满足条件时，turn 开始就异步发起相关记忆选择；如果当前 turn 没来得及用上，下次迭代再试。
+            </p>
+          </article>
+
+          <article class="step-card">
+            <span class="step-card__index">C</span>
+            <h3>只把真正相关的内容附上去</h3>
+            <p>
+              读取被选中的少数 memory 文件正文，并通过 attachment 注入。重复注入会被
+              <code>readFileState</code> 去重。
+            </p>
+          </article>
+
+          <article class="step-card">
+            <span class="step-card__index">D</span>
+            <h3>stop hooks 后补抽 memory</h3>
+            <p>
+              只有在 extract-memories gate 和模式条件成立时，后台 forked agent 才会扫描 transcript 并决定是否写入 memory 目录。
+            </p>
+          </article>
+
+          <article class="step-card">
+            <span class="step-card__index">E</span>
+            <h3>AutoDream 间歇性整理</h3>
+            <p>
+              不在每回合触发；它不仅要过时间门槛、session 数量门槛，还必须处于允许模式并拿到 consolidation lock。
+            </p>
+          </article>
+
+          <article class="step-card">
+            <span class="step-card__index">F</span>
+            <h3>以后回合继续复用</h3>
+            <p>
+              后续 turn 再通过 header scan + selector model 进行 recall，形成一个文件驱动的闭环。
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="section-head">
+          <span class="eyebrow">Kinds</span>
+          <h2>别把这些 memory 变体混成一个概念</h2>
+        </div>
+
+        <div class="table-wrap">
+          <table class="compare-table">
+            <thead>
+              <tr>
+                <th>类型</th>
+                <th>定位</th>
+                <th>落盘位置</th>
+                <th>关键实现</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Auto memory</td>
+                <td>项目长期记忆主线</td>
+                <td><code>&lt;memoryBase&gt;/projects/&lt;repo&gt;/memory/</code></td>
+                <td><code>src/memdir/*</code> + <code>extractMemories</code> + <code>autoDream</code></td>
+              </tr>
+              <tr>
+                <td>Session memory</td>
+                <td>当前对话摘要与会话级上下文文件</td>
+                <td>session memory 专用文件</td>
+                <td><code>src/services/SessionMemory/</code> + <code>sessionMemoryCompact.ts</code> + <code>awaySummary.ts</code></td>
+              </tr>
+              <tr>
+                <td>Agent memory</td>
+                <td>某个 agent type 的持久记忆</td>
+                <td>user / project / local 三种 scope</td>
+                <td><code>src/tools/AgentTool/agentMemory.ts</code></td>
+              </tr>
+              <tr>
+                <td>Team memory</td>
+                <td>auto memory 下的团队共享子树</td>
+                <td><code>&lt;autoMem&gt;/team/</code></td>
+                <td><code>src/memdir/teamMemPaths.ts</code></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="section-head">
+          <span class="eyebrow">Deep Notes</span>
+          <h2>几个容易误解、但实际上很关键的点</h2>
+        </div>
+
+        <div class="card-grid card-grid--two">
+          <article class="card">
+            <h3><code>MEMORY.md</code> 是索引，不是正文数据库</h3>
+            <p>
+              <code>buildMemoryLines()</code> 明确要求真正的 memory 写到独立 topic file，再把入口放进
+              <code>MEMORY.md</code>。这决定了它天然可读、可审计。
+            </p>
+            <div class="ref-list">
+              <span class="ref-label">参照代码</span>
+              <span class="ref-chip"><code>src/memdir/memdir.ts</code></span>
+            </div>
+          </article>
+
+          <article class="card">
+            <h3>Recall 不是向量检索</h3>
+            <p>
+              它更像“frontmatter header scan + sideQuery
+              选择器”。这很轻量，也很文件友好，但召回质量依赖 description 和文件命名质量。
+            </p>
+          </article>
+
+          <article class="card">
+            <h3>抽取代理和主代理是互斥的</h3>
+            <p>
+              <code>hasMemoryWritesSince()</code>
+              会先检查主代理本轮是否已经写过 memory；写过就跳过后台提取，避免双写和重复保存。
+            </p>
+          </article>
+
+          <article class="card">
+            <h3>Session memory 的主要消费者之一是 compaction</h3>
+            <p>
+              更准确地说，compaction 是 session memory 的重要消费者之一，但不是唯一用途。它会先等待 session memory 抽取完成，再尝试用它做压缩摘要；除此之外，away summary 和 `skillify` 也会读取它。
+            </p>
+            <div class="ref-list">
+              <span class="ref-label">参照代码</span>
+              <span class="ref-chip"><code>src/services/compact/sessionMemoryCompact.ts</code></span>
+              <span class="ref-chip"><code>src/services/SessionMemory/sessionMemory.ts</code></span>
+              <span class="ref-chip"><code>src/services/awaySummary.ts</code></span>
+              <span class="ref-chip"><code>src/skills/bundled/skillify.ts</code></span>
+            </div>
+          </article>
+
+          <article class="card">
+            <h3>Agent memory 的检索范围会被 @mention 改写</h3>
+            <p>
+              更严格地说：如果输入里 @ 到了某个 agent，而且这个 agent 定义本身配置了 `memory` scope，relevant memory 检索才会优先切到那个 agent 的 memory 目录；否则仍回落到普通 auto memory。
+            </p>
+            <div class="ref-list">
+              <span class="ref-label">参照代码</span>
+              <span class="ref-chip"><code>src/utils/attachments.ts</code></span>
+            </div>
+          </article>
+
+          <article class="card">
+            <h3>Team memory 的安全要求更高</h3>
+            <p>
+              它不只做字符串前缀判断，还会做最深已存在祖先的 realpath 解析，防止通过 symlink 把写入逃逸到 team 目录外。
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="section-head">
+          <span class="eyebrow">Security</span>
+          <h2>memory 设计里我最看重的安全边界</h2>
+        </div>
+
+        <div class="note-grid">
+          <div class="note">
+            <strong>路径来源可信度分级</strong>
+            <p>
+              <code>autoMemoryDirectory</code> 只信任 policy / flag / local / user
+              settings，不接受项目级配置覆盖，避免恶意仓库把 memory 根目录指到敏感路径。
+            </p>
+          </div>
+          <div class="note">
+            <strong>受限 canUseTool</strong>
+            <p>
+              抽取和 consolidation 复用同一套
+              <code>createAutoMemCanUseTool()</code>，只允许 Read/Grep/Glob、只读 Bash、以及 memory
+              目录内的 Edit/Write。
+            </p>
+          </div>
+          <div class="note">
+            <strong>写入前先做 containment</strong>
+            <p>
+              team memory
+              不是只看路径字符串，而是要过路径解析、祖先 realpath、symlink 逃逸检测三道关。
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="section-head">
+          <span class="eyebrow">Implementation</span>
+          <h2>结合源码看 6 段最关键实现</h2>
+          <p>下面不是为了“贴源码凑字数”，而是把最决定行为边界的代码块直接放出来。读这部分时，重点看 gate、fallback 和 deny 分支。</p>
+        </div>
+
+        <div class="impl-grid">
+          <article class="card impl-card">
+            <h3>实现 1：auto memory 不是永远开启</h3>
+            <p>真正的第一层不是“从哪读记忆”，而是“这一整套 memory 机制此刻是否允许生效”。</p>
+            <pre class="code-block"><code>export function isAutoMemoryEnabled(): boolean {
+  const envVal = process.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY
+  if (isEnvTruthy(envVal)) return false
+  if (isEnvDefinedFalsy(envVal)) return true
+  if (isEnvTruthy(process.env.CLAUDE_CODE_SIMPLE)) return false
+  if (
+    isEnvTruthy(process.env.CLAUDE_CODE_REMOTE) &&
+    !process.env.CLAUDE_CODE_REMOTE_MEMORY_DIR
+  ) {
+    return false
+  }
+  const settings = getInitialSettings()
+  if (settings.autoMemoryEnabled !== undefined) {
+    return settings.autoMemoryEnabled
+  }
+  return true
+}</code></pre>
+            <p class="impl-note">
+              <strong>解释：</strong>这段代码告诉你，memory 不是一个“装上就一直在”的后台能力，而是受 env、`--bare`、remote 是否有持久目录、settings 显式开关共同控制。
+            </p>
+            <div class="ref-list">
+              <span class="ref-label">参照代码</span>
+              <span class="ref-chip"><code>src/memdir/paths.ts</code></span>
+              <span class="ref-chip"><code>isAutoMemoryEnabled()</code></span>
+            </div>
+          </article>
+
+          <article class="card impl-card">
+            <h3>实现 2：路径解析是带优先级和安全假设的</h3>
+            <p>memory 的目录不是写死的；它有 override、trusted settings 和默认路径三层来源。</p>
+            <pre class="code-block"><code>export const getAutoMemPath = memoize(
+  (): string =&gt; {
+    const override = getAutoMemPathOverride() ?? getAutoMemPathSetting()
+    if (override) {
+      return override
+    }
+    const projectsDir = join(getMemoryBaseDir(), 'projects')
+    return (
+      join(projectsDir, sanitizePath(getAutoMemBase()), 'memory') + sep
+    ).normalize('NFC')
+  },
+  () =&gt; getProjectRoot(),
+)</code></pre>
+            <p class="impl-note">
+              <strong>解释：</strong>真正重要的不是拼路径本身，而是“谁有资格覆盖它”。源码只信任 env override 和受控 settings 来源，不接受项目级设置随意把 memory 指向敏感目录。
+            </p>
+            <div class="ref-list">
+              <span class="ref-label">参照代码</span>
+              <span class="ref-chip"><code>src/memdir/paths.ts</code></span>
+              <span class="ref-chip"><code>getAutoMemPath()</code></span>
+            </div>
+          </article>
+
+          <article class="card impl-card">
+            <h3>实现 3：relevant-memory prefetch 只在满足条件时启动</h3>
+            <p>这段逻辑直接解释了，为什么我在审计里说“prefetch 是条件化机制，不是每回合恒定主线”。</p>
+            <pre class="code-block"><code>export function startRelevantMemoryPrefetch(...): MemoryPrefetch | undefined {
+  if (
+    !isAutoMemoryEnabled() ||
+    !getFeatureValue_CACHED_MAY_BE_STALE('tengu_moth_copse', false)
+  ) {
+    return undefined
+  }
+
+  const lastUserMessage = messages.findLast(m =&gt; m.type === 'user' && !m.isMeta)
+  if (!lastUserMessage) return undefined
+
+  const input = getUserMessageText(lastUserMessage)
+  if (!input || !/\s/.test(input.trim())) return undefined
+
+  const surfaced = collectSurfacedMemories(messages)
+  if (surfaced.totalBytes &gt;= RELEVANT_MEMORIES_CONFIG.MAX_SESSION_BYTES) {
+    return undefined
+  }
+
+  // ...
+}</code></pre>
+            <p class="impl-note">
+              <strong>解释：</strong>不仅要过 feature gate，还要求最后一条真实用户消息有足够上下文、会话里还没塞满已展示记忆。它是“尽量帮助主回合”，不是强制每回合必跑。
+            </p>
+            <div class="ref-list">
+              <span class="ref-label">参照代码</span>
+              <span class="ref-chip"><code>src/utils/attachments.ts</code></span>
+              <span class="ref-chip"><code>startRelevantMemoryPrefetch()</code></span>
+            </div>
+          </article>
+
+          <article class="card impl-card">
+            <h3>实现 4：@mention 不会无条件切到 agent memory</h3>
+            <p>这里是前一版页面说得太绝对的地方。源码实际上保留了一个清晰 fallback。</p>
+            <pre class="code-block"><code>const memoryDirs = extractAgentMentions(input).flatMap(mention =&gt; {
+  const agentType = mention.replace('agent-', '')
+  const agentDef = agents.find(def =&gt; def.agentType === agentType)
+  return agentDef?.memory
+    ? [getAgentMemoryDir(agentType, agentDef.memory)]
+    : []
+})
+
+const dirs = memoryDirs.length &gt; 0 ? memoryDirs : [getAutoMemPath()]</code></pre>
+            <p class="impl-note">
+              <strong>解释：</strong>只有“提到了 agent 且该 agent 定义配置了 memory scope”时才切目录。否则仍然回到普通 auto-memory。这是行为边界，不是措辞差异。
+            </p>
+            <div class="ref-list">
+              <span class="ref-label">参照代码</span>
+              <span class="ref-chip"><code>src/utils/attachments.ts</code></span>
+              <span class="ref-chip"><code>getRelevantMemoryAttachments()</code></span>
+            </div>
+          </article>
+
+          <article class="card impl-card">
+            <h3>实现 5：session memory 是专门的主线程后台摘要器</h3>
+            <p>这段实现能解释为什么我说“它不只是 compaction 的附属物”。</p>
+            <pre class="code-block"><code>const extractSessionMemory = sequential(async function (context) {
+  const { messages, toolUseContext, querySource } = context
+
+  if (querySource !== 'repl_main_thread') return
+  if (!isSessionMemoryGateEnabled()) return
+  if (!shouldExtractMemory(messages)) return
+
+  markExtractionStarted()
+  const setupContext = createSubagentContext(toolUseContext)
+  const { memoryPath, currentMemory } = await setupSessionMemoryFile(setupContext)
+
+  await runForkedAgent({
+    promptMessages: [createUserMessage({ content: userPrompt })],
+    cacheSafeParams: createCacheSafeParams(context),
+    canUseTool: createMemoryFileCanUseTool(memoryPath),
+    querySource: 'session_memory',
+    forkLabel: 'session_memory',
+    overrides: { readFileState: setupContext.readFileState },
+  })
+})</code></pre>
+            <p class="impl-note">
+              <strong>解释：</strong>它只在主 REPL 线程运行，有自己的一套阈值和 gate，并通过 forked agent 更新当前会话摘要文件。compaction 会消费它，但 away summary 和 `skillify` 也会读它。
+            </p>
+            <div class="ref-list">
+              <span class="ref-label">参照代码</span>
+              <span class="ref-chip"><code>src/services/SessionMemory/sessionMemory.ts</code></span>
+              <span class="ref-chip"><code>src/services/compact/sessionMemoryCompact.ts</code></span>
+            </div>
+          </article>
+
+          <article class="card impl-card">
+            <h3>实现 6：抽取与 consolidation 共享同一条安全边界</h3>
+            <p>这一段决定了“后台 memory 代理到底被允许做什么”，因此它比 prompt 本身更关键。</p>
+            <pre class="code-block"><code>export function createAutoMemCanUseTool(memoryDir: string): CanUseToolFn {
+  return async (tool, input) =&gt; {
+    if (tool.name === REPL_TOOL_NAME) {
+      return { behavior: 'allow' as const, updatedInput: input }
+    }
+
+    if (
+      tool.name === FILE_READ_TOOL_NAME ||
+      tool.name === GREP_TOOL_NAME ||
+      tool.name === GLOB_TOOL_NAME
+    ) {
+      return { behavior: 'allow' as const, updatedInput: input }
+    }
+
+    if (tool.name === BASH_TOOL_NAME) {
+      // only read-only bash
+    }
+
+    if ((tool.name === FILE_EDIT_TOOL_NAME || tool.name === FILE_WRITE_TOOL_NAME)) {
+      // only within auto-memory directory
+    }
+
+    return denyAutoMemTool(tool, '...')
+  }
+}</code></pre>
+            <p class="impl-note">
+              <strong>解释：</strong>这里最重要的不是“允许了哪些工具”，而是它明确把后台 memory 代理限制在可解释、可审计的边界里。`extractMemories` 和 `AutoDream` 共享这条边界，因此它们的能力面是一致的。
+            </p>
+            <div class="ref-list">
+              <span class="ref-label">参照代码</span>
+              <span class="ref-chip"><code>src/services/extractMemories/extractMemories.ts</code></span>
+              <span class="ref-chip"><code>createAutoMemCanUseTool()</code></span>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section class="panel panel--dense">
+        <div class="section-head">
+          <span class="eyebrow">My Judgment</span>
+          <h2>更深一层的看法</h2>
+        </div>
+        <p>
+          这套 memory 设计的最大优点，不是“智能”，而是<strong>工程可解释性</strong>。它把 memory
+          做成文件系统里可见、可调试、可权限隔离、可人工修复的对象，而不是一个只能相信的黑盒。
+          代价也很明确：实现会分散，规则会变多，维护者必须真的理解它的多层结构，不能只记住“有个 memory 功能”。
+        </p>
+      </section>
+    </main>
+
+    <footer class="footer wrap">
+      <p>这一页只讲 memory 子系统。运行时主线见 <a href="./runtime.html">runtime.html</a>。</p>
+    </footer>
+  </body>
+</html>

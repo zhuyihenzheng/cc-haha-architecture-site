@@ -1,0 +1,309 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>cc-haha-main 运行时主链路</title>
+    <link rel="stylesheet" href="../styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="wrap topbar__inner">
+        <a class="brand" href="./index.html">cc-haha-main / Architecture Notebook</a>
+        <nav class="topnav">
+          <a href="./index.html">概览</a>
+          <a class="is-active" href="./runtime.html">运行时</a>
+          <a href="./memory.html">Memory</a>
+          <a href="./patterns.html">模式与取舍</a>
+          <a href="./models.html">模型与题</a>
+          <a href="./forked-agent.html">Forked Agent ★</a>
+          <span class="lang-switch">
+            <a href="../runtime.html" lang="ja">日本語</a>
+            <a class="is-lang-active" href="./runtime.html" lang="zh-CN">中文</a>
+          </span>
+        </nav>
+      </div>
+    </header>
+
+    <main class="wrap stack">
+      <section class="hero panel hero--narrow">
+        <div class="hero__copy">
+          <span class="eyebrow">Runtime Spine</span>
+          <h1>从 CLI 启动到 stop hooks 收尾，这套运行时是怎样闭环的</h1>
+          <p class="lead">
+            如果只抓一个主线去理解，我建议抓“启动分流 → 组装上下文 →
+            REPL 容器 → query 内核 → tools / attachments → stop hooks / background
+            services”这条链。
+          </p>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="section-head">
+          <span class="eyebrow">Execution Path</span>
+          <h2>运行时主链路</h2>
+        </div>
+
+        <div class="step-grid">
+          <article class="step-card">
+            <span class="step-card__index">01</span>
+            <h3>CLI 快路径分流</h3>
+            <p>
+              先处理版本、MCP server、bridge、daemon 等子模式，再按需要导入主应用。
+            </p>
+            <div class="ref-list">
+              <span class="ref-label">参照代码</span>
+              <span class="ref-chip"><code>src/entrypoints/cli.tsx</code></span>
+            </div>
+          </article>
+
+          <article class="step-card">
+            <span class="step-card__index">02</span>
+            <h3>主应用装配</h3>
+            <p>
+              提前做配置和慢 I/O 预取，把工具、命令、会话、权限、环境能力拼成运行上下文。
+            </p>
+            <div class="ref-list">
+              <span class="ref-label">参照代码</span>
+              <span class="ref-chip"><code>src/main.tsx</code></span>
+            </div>
+          </article>
+
+          <article class="step-card">
+            <span class="step-card__index">03</span>
+            <h3>REPL 作为应用壳</h3>
+            <p>
+              不只是聊天框，而是消息、任务、权限、IDE、remote、session 恢复的控制台。
+            </p>
+            <div class="ref-list">
+              <span class="ref-label">参照代码</span>
+              <span class="ref-chip"><code>src/screens/REPL.tsx</code></span>
+            </div>
+          </article>
+
+          <article class="step-card">
+            <span class="step-card__index">04</span>
+            <h3>Query 内核推进一回合</h3>
+            <p>
+              用 async generator 驱动流式输出、工具执行、消息附着、compact 与恢复逻辑。
+            </p>
+            <div class="ref-list">
+              <span class="ref-label">参照代码</span>
+              <span class="ref-chip"><code>src/query.ts</code></span>
+            </div>
+          </article>
+
+          <article class="step-card">
+            <span class="step-card__index">05</span>
+            <h3>工具和附件面接入</h3>
+            <p>
+              共同决定模型这一回合究竟“看见什么”和“能做什么”。
+            </p>
+            <div class="ref-list">
+              <span class="ref-label">参照代码</span>
+              <span class="ref-chip"><code>src/tools.ts</code></span>
+              <span class="ref-chip"><code>src/utils/attachments.ts</code></span>
+            </div>
+          </article>
+
+          <article class="step-card">
+            <span class="step-card__index">06</span>
+            <h3>Stop hooks 与后台任务收尾</h3>
+            <p>
+              在允许模式和对应 gate 下，回合末还会接入 memory extraction、autoDream、prompt suggestion、computer use cleanup 等维护逻辑。
+            </p>
+            <div class="ref-list">
+              <span class="ref-label">参照代码</span>
+              <span class="ref-chip"><code>src/query/stopHooks.ts</code></span>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="section-head">
+          <span class="eyebrow">Correction</span>
+          <h2>为什么说原页把 <code>query</code> 说轻了</h2>
+        </div>
+
+        <div class="callout">
+          <p>
+            “<code>query</code> 只是 orchestration core”这句话方向没错，但精度不够。更准确的描述应该是：
+            <strong>它是一个围绕单次 agent turn 建模的中心状态机</strong>。
+          </p>
+        </div>
+
+        <div class="card-grid card-grid--two">
+          <article class="card">
+            <h3>它管理的不是单一 API 调用</h3>
+            <p>
+              query 会在回合内反复处理 stream、tool use、attachment 注入、queued command drain、tool refresh 和失败恢复。
+            </p>
+          </article>
+
+          <article class="card">
+            <h3>它直接接住 memory prefetch</h3>
+            <p>
+              <code>startRelevantMemoryPrefetch()</code> 在 turn 开始时启动，query 在
+              post-tools 阶段“零等待地尝试消费”，避免阻塞主回合。
+            </p>
+            <div class="ref-list">
+              <span class="ref-label">参照代码</span>
+              <span class="ref-chip"><code>src/utils/attachments.ts</code></span>
+              <span class="ref-chip"><code>src/query.ts</code></span>
+            </div>
+          </article>
+
+          <article class="card">
+            <h3>它必须理解 compact 的死锁例外</h3>
+            <p>
+              源码里专门跳过 <code>compact</code> 和 <code>session_memory</code>
+              querySource 的阻塞阈值判断，否则压缩代理自己会被上下文阈值卡死。
+            </p>
+          </article>
+
+          <article class="card">
+            <h3>它把 stop hooks 当作回合闭环的一部分</h3>
+            <p>
+              真正的“一个回合结束”并不止于模型停止输出，而是还要经过
+              stop hooks 和一批 background housekeeping，其中部分维护逻辑还会继续受模式和 gate 控制。
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="section-head">
+          <span class="eyebrow">Module Map</span>
+          <h2>运行时模块地图</h2>
+        </div>
+
+        <div class="card-grid">
+          <article class="card">
+            <h3>启动策略</h3>
+            <p>价值点：快路径优先、条件导入、早期预取、特性裁剪。</p>
+            <div class="ref-list">
+              <span class="ref-label">参照代码</span>
+              <span class="ref-chip"><code>src/entrypoints/cli.tsx</code></span>
+              <span class="ref-chip"><code>src/main.tsx</code></span>
+            </div>
+          </article>
+
+          <article class="card">
+            <h3>交互壳</h3>
+            <p>价值点：把终端 UI 当应用平台，不把权限、任务、session 视为附加功能。</p>
+            <div class="ref-list">
+              <span class="ref-label">参照代码</span>
+              <span class="ref-chip"><code>src/screens/REPL.tsx</code></span>
+            </div>
+          </article>
+
+          <article class="card">
+            <h3>工具能力面</h3>
+            <p>价值点：能力统一注册，便于裁剪、审计、权限控制和 prompt cache 协调。</p>
+            <div class="ref-list">
+              <span class="ref-label">参照代码</span>
+              <span class="ref-chip"><code>src/tools.ts</code></span>
+              <span class="ref-chip"><code>src/tools/</code></span>
+            </div>
+          </article>
+
+          <article class="card">
+            <h3>Subagent 运行时</h3>
+            <p>价值点：subagent 是“带边界的执行容器”，不是简单的多开 prompt。</p>
+            <div class="ref-list">
+              <span class="ref-label">参照代码</span>
+              <span class="ref-chip"><code>src/tools/AgentTool/runAgent.ts</code></span>
+              <span class="ref-chip"><code>src/utils/forkedAgent.ts</code></span>
+            </div>
+          </article>
+
+          <article class="card">
+            <h3>MCP 协议接入</h3>
+            <p>价值点：把 transport、auth、session 失效、结果存储和本地工具统一起来。</p>
+            <div class="ref-list">
+              <span class="ref-label">参照代码</span>
+              <span class="ref-chip"><code>src/services/mcp/client.ts</code></span>
+            </div>
+          </article>
+
+          <article class="card">
+            <h3>Remote / Bridge</h3>
+            <p>价值点：协议边界稳定，执行层可替换，本地 CLI 可以转成远程 worker。</p>
+            <div class="ref-list">
+              <span class="ref-label">参照代码</span>
+              <span class="ref-chip"><code>src/bridge/bridgeMain.ts</code></span>
+              <span class="ref-chip"><code>docs/features/computer-use-architecture.md</code></span>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="section-head">
+          <span class="eyebrow">Source Truth</span>
+          <h2>我会优先读的源码入口</h2>
+        </div>
+
+        <div class="ref-list ref-list--wide">
+          <span class="ref-label">参照代码</span>
+          <span class="ref-chip"><code>README.md</code></span>
+          <span class="ref-chip"><code>src/entrypoints/cli.tsx</code></span>
+          <span class="ref-chip"><code>src/main.tsx</code></span>
+          <span class="ref-chip"><code>src/screens/REPL.tsx</code></span>
+          <span class="ref-chip"><code>src/query.ts</code></span>
+          <span class="ref-chip"><code>src/utils/attachments.ts</code></span>
+          <span class="ref-chip"><code>src/query/stopHooks.ts</code></span>
+          <span class="ref-chip"><code>src/tools.ts</code></span>
+          <span class="ref-chip"><code>src/services/mcp/client.ts</code></span>
+          <span class="ref-chip"><code>src/tools/AgentTool/runAgent.ts</code></span>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="section-head">
+          <span class="eyebrow">Tradeoff</span>
+          <h2>哪些地方值得学，哪些地方不要照抄</h2>
+        </div>
+
+        <div class="table-wrap">
+          <table class="compare-table">
+            <thead>
+              <tr>
+                <th>方面</th>
+                <th>值得学</th>
+                <th>不要机械照抄</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>启动</td>
+                <td>快路径分流、条件导入、把慢 I/O 提前并行化。</td>
+                <td>如果你的程序很小，没必要为了“像大型系统”而过早引入复杂分流。</td>
+              </tr>
+              <tr>
+                <td>Query 内核</td>
+                <td>统一状态机是对的，能防止逻辑散落。</td>
+                <td>中心文件会变重，最好更早拆出专门的 coordinator 子模块。</td>
+              </tr>
+              <tr>
+                <td>Feature gate</td>
+                <td>实验和性能优化很有帮助。</td>
+                <td>门太多会降低可读性，最好有更系统的可观测和清理策略。</td>
+              </tr>
+              <tr>
+                <td>Subagent 复用</td>
+                <td>把后台功能复用成受限 forked agent 很强。</td>
+                <td>如果没有清晰的权限边界和任务跟踪，这种复用很容易变成失控的隐式并发。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer wrap">
+      <p>这一页聚焦运行时主线；更细的 memory 分析在 <a href="./memory.html">memory.html</a>。</p>
+    </footer>
+  </body>
+</html>

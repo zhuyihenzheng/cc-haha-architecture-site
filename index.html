@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>cc-haha-main アーキテクチャ読解ノート</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="wrap topbar__inner">
+        <a class="brand" href="./index.html">cc-haha-main / Architecture Notebook</a>
+        <nav class="topnav">
+          <a class="is-active" href="./index.html">概要</a>
+          <a href="./runtime.html">ランタイム</a>
+          <a href="./memory.html">Memory</a>
+          <a href="./patterns.html">設計パターン</a>
+          <a href="./models.html">モデルと設問</a>
+          <a href="./forked-agent.html">Forked Agent ★</a>
+          <span class="lang-switch">
+            <a class="is-lang-active" href="./index.html" lang="ja">日本語</a>
+            <a href="./zh/index.html" lang="zh-CN">中文</a>
+          </span>
+        </nav>
+      </div>
+    </header>
+
+    <main class="wrap stack">
+      <section class="hero panel">
+        <div class="hero__copy">
+          <span class="eyebrow">Architecture Guide</span>
+          <h1>これは「CLI ツール集」ではなく、大きな Terminal Agent Runtime だ。</h1>
+          <p class="lead">
+            見かけは <code>Bun + React/Ink</code> ベースの TUI ですが、設計の中心は UI ではありません。
+            本体は <code>query loop</code> を核に、<code>tools / skills / MCP / subagents / remote bridge</code>
+            を束ねる実行基盤です。
+          </p>
+          <div class="chip-row">
+            <span class="chip">約 1910 個の TS/TSX ファイル</span>
+            <span class="chip">約 87 個の command ディレクトリ</span>
+            <span class="chip">約 44 個の tool ディレクトリ</span>
+            <span class="chip">約 148 本のドキュメント</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="section-head">
+          <span class="eyebrow">Corrections</span>
+          <h2>最初に修正しておきたい見方</h2>
+          <p>以前の単一ページ版にも方向性はありましたが、いくつかは粗すぎて誤解を招きました。</p>
+        </div>
+
+        <div class="card-grid card-grid--two">
+          <article class="card">
+            <h3><code>src/query.ts</code> は単なる orchestration ではない</h3>
+            <p>
+              ここでは turn の進行、tool use、attachment 注入、compact 例外、stop hook、background
+              house-keeping まで同時に扱っています。軽い coordinator ではありません。
+            </p>
+          </article>
+
+          <article class="card">
+            <h3>Memory は <code>MEMORY.md</code> ひとつの機能ではない</h3>
+            <p>
+              実体は path 解決、prompt 注入、scan、selector、prefetch、抽出、consolidation、
+              permission boundary を含む複層サブシステムです。
+            </p>
+          </article>
+
+          <article class="card">
+            <h3>拡張面は対称ではない</h3>
+            <p>
+              Skills と MCP は拡張プロトコル寄り、Bridge と Computer Use は実行統合寄り、
+              subagent は内部 runtime の再利用です。同じ「プラグイン」として横並びにはできません。
+            </p>
+          </article>
+
+          <article class="card">
+            <h3>この規模では単一ページはつらい</h3>
+            <p>
+              総覧、深掘り、設計上の賛否を 1 枚に押し込むと、読者はモジュール名だけ覚えて因果関係を見失います。
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="section-head">
+          <span class="eyebrow">My Read</span>
+          <h2>このリポジトリをどう捉えるべきか</h2>
+        </div>
+
+        <div class="card-grid card-grid--two">
+          <article class="card">
+            <h3>1. 主役は UI ではなく runtime</h3>
+            <p>
+              Ink ベースの UI はよくできていますが、学ぶ価値が高いのは turn runtime のまとめ方です。
+            </p>
+            <div class="ref-list">
+              <span class="ref-label">参照コード</span>
+              <span class="ref-chip"><code>src/query.ts</code></span>
+              <span class="ref-chip"><code>src/tools.ts</code></span>
+              <span class="ref-chip"><code>src/query/stopHooks.ts</code></span>
+            </div>
+          </article>
+
+          <article class="card">
+            <h3>2. Forked agent の再利用が深い</h3>
+            <p>
+              extract memories、session memory、autoDream などは別々の小框架ではなく、
+              同じ forked runtime を境界付きで再利用しています。
+            </p>
+          </article>
+
+          <article class="card">
+            <h3>3. File-based memory は設計上の意思決定</h3>
+            <p>
+              これは「簡易実装」ではありません。可読性、監査性、手動修復、権限制御を優先した選択です。
+            </p>
+          </article>
+
+          <article class="card">
+            <h3>4. 安全は後付けではない</h3>
+            <p>
+              権限判定、directory containment、symlink escape 対策、tool gating が最初から runtime の中に入っています。
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="section-head">
+          <span class="eyebrow">Reading Map</span>
+          <h2>ページの読み分け</h2>
+        </div>
+
+        <div class="page-grid">
+          <a class="page-card" href="./runtime.html">
+            <span class="page-card__eyebrow">Runtime</span>
+            <h3>実行系の主ループ</h3>
+            <p>CLI 入口から REPL、query、tools、stop hooks までを 1 本の流れとして整理します。</p>
+          </a>
+
+          <a class="page-card" href="./memory.html">
+            <span class="page-card__eyebrow">Memory</span>
+            <h3>Memory の 8 層構造</h3>
+            <p>auto memory を主線に、session memory、agent memory、team memory まで切り分けます。</p>
+          </a>
+
+          <a class="page-card" href="./patterns.html">
+            <span class="page-card__eyebrow">Patterns</span>
+            <h3>学ぶべき設計と代償</h3>
+            <p>どこを持ち帰るべきか、どこは真似せず原理だけ学ぶべきかをまとめます。</p>
+          </a>
+
+          <a class="page-card" href="./models.html">
+            <span class="page-card__eyebrow">Models</span>
+            <h3>10 個の思考モデルと 10 問</h3>
+            <p>暗記ではなく理解で読めているかを確かめるためのページです。</p>
+          </a>
+
+          <a class="page-card" href="./forked-agent.html">
+            <span class="page-card__eyebrow">Deep Dive ★</span>
+            <h3>Forked Agent 深掘り</h3>
+            <p>このコードベースで最も学習価値が高い内部 primitive を、契約と呼び出し側から見ます。</p>
+          </a>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="section-head">
+          <span class="eyebrow">Takeaways</span>
+          <h2>特に持ち帰る価値が高い 3 点</h2>
+        </div>
+
+        <div class="step-grid step-grid--three">
+          <article class="step-card">
+            <span class="step-card__index">01</span>
+            <h3>Fast path 起動</h3>
+            <p>大きな CLI では、初期分岐と遅延 import 自体がアーキテクチャ設計です。</p>
+          </article>
+
+          <article class="step-card">
+            <span class="step-card__index">02</span>
+            <h3>中心状態機としての query</h3>
+            <p>turn の不変条件を 1 箇所で持つことで、tool、compact、attachments が衝突しにくくなります。</p>
+          </article>
+
+          <article class="step-card">
+            <span class="step-card__index">03</span>
+            <h3>主対話からの圧力逃がし</h3>
+            <p>memory prefetch、session memory、forked agent で prompt 予算を主線から外に逃がしています。</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="panel panel--dense">
+        <div class="section-head">
+          <span class="eyebrow">Costs</span>
+          <h2>もちろん重さの理由もある</h2>
+        </div>
+        <div class="note-grid">
+          <div class="note">
+            <strong>中心ファイルが太い</strong>
+            <p><code>src/query.ts</code> と <code>src/screens/REPL.tsx</code> は理解コストがかなり高いです。</p>
+          </div>
+          <div class="note">
+            <strong>feature gate が多い</strong>
+            <p>実験と性能最適化には有効ですが、静的に読んだときの一貫性は落ちます。</p>
+          </div>
+          <div class="note">
+            <strong>memory 系が分散している</strong>
+            <p>auto / session / agent / team の境界を意識しないと、すぐ 1 つの概念に見えてしまいます。</p>
+          </div>
+          <div class="note">
+            <strong>再利用は強いが難しい</strong>
+            <p>forked agent 方式は強力ですが、permission、telemetry、cache 契約まで揃って初めて成立します。</p>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer wrap">
+      <p>
+        このトップは日本語版の既定ページです。より詳しい中国語版は
+        <a href="./zh/index.html">zh/index.html</a> に残しています。
+      </p>
+    </footer>
+  </body>
+</html>

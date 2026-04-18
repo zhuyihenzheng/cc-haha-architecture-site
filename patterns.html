@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>cc-haha-main 設計パターンと代償</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="wrap topbar__inner">
+        <a class="brand" href="./index.html">cc-haha-main / Architecture Notebook</a>
+        <nav class="topnav">
+          <a href="./index.html">概要</a>
+          <a href="./runtime.html">ランタイム</a>
+          <a href="./memory.html">Memory</a>
+          <a class="is-active" href="./patterns.html">設計パターン</a>
+          <a href="./models.html">モデルと設問</a>
+          <a href="./forked-agent.html">Forked Agent ★</a>
+          <span class="lang-switch">
+            <a class="is-lang-active" href="./patterns.html" lang="ja">日本語</a>
+            <a href="./zh/patterns.html" lang="zh-CN">中文</a>
+          </span>
+        </nav>
+      </div>
+    </header>
+
+    <main class="wrap stack">
+      <section class="hero panel hero--narrow">
+        <div class="hero__copy">
+          <span class="eyebrow">Patterns And Costs</span>
+          <h1>ここで学ぶべきなのは、モジュール名よりも「複雑さの扱い方」だ。</h1>
+          <p class="lead">
+            このページでは機能一覧ではなく、設計パターンとその代償に絞ります。
+            真似すべきものと、原理だけ持ち帰るべきものを分けて見ます。
+          </p>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="section-head">
+          <span class="eyebrow">Seven Patterns</span>
+          <h2>持ち帰る価値が高い 7 つのパターン</h2>
+        </div>
+
+        <div class="card-grid">
+          <article class="card">
+            <h3>1. clean entry より fast path</h3>
+            <p>大きい CLI では起動時間が UX そのものです。初期分岐と動的 import は合理的な投資です。</p>
+          </article>
+
+          <article class="card">
+            <h3>2. Agent turn を中心状態機として持つ</h3>
+            <p>stream、tools、attachments、compact、stop hooks を 1 つの runtime 文脈で回す方が整合性を保ちやすいです。</p>
+          </article>
+
+          <article class="card">
+            <h3>3. 制約付き forked agent で再利用する</h3>
+            <p>extract memories、session memory、autoDream を別々の mini framework にしない判断が効いています。</p>
+          </article>
+
+          <article class="card">
+            <h3>4. attachment と background task を減圧弁にする</h3>
+            <p>すべてを主 prompt に詰め込まず、prefetch、compaction、background 側へ圧力を逃がしています。</p>
+          </article>
+
+          <article class="card">
+            <h3>5. 能力の登録は統一し、実行境界は厳しくする</h3>
+            <p>tools、commands、skills、MCP を統一面に載せつつ、実行時には permission と environment でしっかり絞っています。</p>
+          </article>
+
+          <article class="card">
+            <h3>6. ファイルシステムを長期記憶の土台にする</h3>
+            <p>vector store よりも説明可能性、監査性、手修正のしやすさを優先しています。</p>
+          </article>
+
+          <article class="card">
+            <h3>7. 安全を「能力逃逸」モデルで考える</h3>
+            <p>危険なのは単独のコマンド名ではなく、どの規則が境界を崩してしまうかです。</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="section-head">
+          <span class="eyebrow">What Changed My Mind</span>
+          <h2>再点検して評価が上がった 4 点</h2>
+        </div>
+
+        <div class="note-grid">
+          <div class="note">
+            <strong>Forked agent が隠れた主役</strong>
+            <p>multi-agent 機能の一部ではなく、内部共通 primitive と見た方が構造がきれいに読めます。</p>
+          </div>
+          <div class="note">
+            <strong>Memory は文脈ガバナンスでもある</strong>
+            <p>「覚える仕組み」より「prompt 予算をどう保つか」の方が設計意図として強いです。</p>
+          </div>
+          <div class="note">
+            <strong>Stop hooks は脇役ではない</strong>
+            <p>turn lifecycle の終端バスとして、複数の保守処理がここにぶら下がっています。</p>
+          </div>
+          <div class="note">
+            <strong>総覧と深掘りは分けた方がよい</strong>
+            <p>この規模のコードを 1 枚に圧縮すると、読者は名前だけ覚えて因果を失います。</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="section-head">
+          <span class="eyebrow">Tradeoffs</span>
+          <h2>それぞれの代償</h2>
+        </div>
+
+        <div class="table-wrap">
+          <table class="compare-table">
+            <thead>
+              <tr>
+                <th>パターン</th>
+                <th>得られるもの</th>
+                <th>支払うもの</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>動的 import と gate</td>
+                <td>起動が軽くなり、実験切り替えもしやすい。</td>
+                <td>静的読解が難しくなり、分岐条件も増えます。</td>
+              </tr>
+              <tr>
+                <td>中心 query kernel</td>
+                <td>runtime の不変条件を 1 箇所で守りやすい。</td>
+                <td>中心ファイルが太り、保守者の心智負担が増えます。</td>
+              </tr>
+              <tr>
+                <td>forked agent 再利用</td>
+                <td>背景処理の runtime を共通化でき、cache も共有しやすい。</td>
+                <td>並列、権限、状態追跡が甘いと一気に不安定になります。</td>
+              </tr>
+              <tr>
+                <td>file-based memory</td>
+                <td>透明で監査可能、かつ手修正もしやすい。</td>
+                <td>path 管理、frontmatter、scan など周辺ロジックが増えます。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="section-head">
+          <span class="eyebrow">Reading Routes</span>
+          <h2>目的別の読む順番</h2>
+        </div>
+
+        <div class="card-grid card-grid--two">
+          <article class="card">
+            <h3>Route A: runtime から入る</h3>
+            <p>まず全体の主線を掴み、tool ディレクトリや service ディレクトリに潜るのはその後にします。</p>
+            <div class="ref-list">
+              <span class="ref-label">入口</span>
+              <span class="ref-chip"><code>README.md</code></span>
+              <span class="ref-chip"><code>src/entrypoints/cli.tsx</code></span>
+              <span class="ref-chip"><code>src/main.tsx</code></span>
+              <span class="ref-chip"><code>src/query.ts</code></span>
+            </div>
+          </article>
+
+          <article class="card">
+            <h3>Route B: memory を学ぶ</h3>
+            <p>path と prompt から入り、scan、selector、extract、consolidation の順で読むと混線しません。</p>
+            <div class="ref-list">
+              <span class="ref-label">入口</span>
+              <span class="ref-chip"><code>src/memdir/paths.ts</code></span>
+              <span class="ref-chip"><code>src/memdir/memdir.ts</code></span>
+              <span class="ref-chip"><code>src/memdir/findRelevantMemories.ts</code></span>
+            </div>
+          </article>
+
+          <article class="card">
+            <h3>Route C: 拡張と protocol</h3>
+            <p>能力登録の統一面を理解してから、skills と MCP の個別適配を読む方が速いです。</p>
+            <div class="ref-list">
+              <span class="ref-label">入口</span>
+              <span class="ref-chip"><code>src/tools.ts</code></span>
+              <span class="ref-chip"><code>src/skills/loadSkillsDir.ts</code></span>
+              <span class="ref-chip"><code>src/services/mcp/client.ts</code></span>
+            </div>
+          </article>
+
+          <article class="card">
+            <h3>Route D: remote / bridge</h3>
+            <p>上位 protocol と下位 executor を分離する設計がどこで効いているかを見ます。</p>
+            <div class="ref-list">
+              <span class="ref-label">入口</span>
+              <span class="ref-chip"><code>src/bridge/bridgeMain.ts</code></span>
+              <span class="ref-chip"><code>docs/features/computer-use-architecture.md</code></span>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section class="panel panel--dense">
+        <div class="section-head">
+          <span class="eyebrow">Bottom Line</span>
+          <h2>結論</h2>
+        </div>
+        <p>
+          このコードベースの価値は「機能が多いこと」ではありません。
+          <strong>主対話、背景処理、外部ツール、長期記憶、権限境界</strong>
+          を同じ runtime 世界観の中で崩さず扱おうとしている点が本質です。
+        </p>
+      </section>
+    </main>
+
+    <footer class="footer wrap">
+      <p>より詳細な中国語版は <a href="./zh/patterns.html">zh/patterns.html</a> に残しています。</p>
+    </footer>
+  </body>
+</html>

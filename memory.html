@@ -1,0 +1,421 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>cc-haha-main Memory の仕組み</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="wrap topbar__inner">
+        <a class="brand" href="./index.html">cc-haha-main / Architecture Notebook</a>
+        <nav class="topnav">
+          <a href="./index.html">概要</a>
+          <a href="./runtime.html">ランタイム</a>
+          <a class="is-active" href="./memory.html">Memory</a>
+          <a href="./patterns.html">設計パターン</a>
+          <a href="./models.html">モデルと設問</a>
+          <a href="./forked-agent.html">Forked Agent ★</a>
+          <span class="lang-switch">
+            <a class="is-lang-active" href="./memory.html" lang="ja">日本語</a>
+            <a href="./zh/memory.html" lang="zh-CN">中文</a>
+          </span>
+        </nav>
+      </div>
+    </header>
+
+    <main class="wrap stack">
+      <section class="hero panel hero--narrow">
+        <div class="hero__copy">
+          <span class="eyebrow">Memory System</span>
+          <h1>この Memory は「MEMORY.md がある」程度の話ではなく、少なくとも 8 層の系として読むべきだ。</h1>
+          <p class="lead">
+            本質は <strong>path 解決、prompt 注入、scan、selector、prefetch、抽出、consolidation、permission boundary</strong>
+            の積み重ねです。さらに横に session memory、agent memory、team memory という変種があります。
+          </p>
+          <div class="callout callout--compact">
+            <p>
+              ここで示す 8 層は「常時すべてが動く」という意味ではありません。prefetch、extract memories、AutoDream、session memory
+              は feature gate、querySource、remote / KAIROS 条件などに依存します。
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="section-head">
+          <span class="eyebrow">Eight Layers</span>
+          <h2>auto memory の 8 層</h2>
+        </div>
+
+        <div class="layer-grid">
+          <article class="layer-card">
+            <span class="layer-card__index">1</span>
+            <h3>有効化と root path</h3>
+            <p>memory がそもそも使えるか、そしてどの directory を基点にするかを決めます。</p>
+          </article>
+
+          <article class="layer-card">
+            <span class="layer-card__index">2</span>
+            <h3>prompt への索引注入</h3>
+            <p><code>MEMORY.md</code> を本文倉庫ではなく index entry として system prompt に差し込みます。</p>
+          </article>
+
+          <article class="layer-card">
+            <span class="layer-card__index">3</span>
+            <h3>directory scan</h3>
+            <p>topic files の frontmatter を読み、manifest として列挙できる状態にします。</p>
+          </article>
+
+          <article class="layer-card">
+            <span class="layer-card__index">4</span>
+            <h3>relevant file selection</h3>
+            <p>全文検索ではなく、header scan 後に selector model で少数の候補を選びます。</p>
+          </article>
+
+          <article class="layer-card">
+            <span class="layer-card__index">5</span>
+            <h3>query 中の prefetch と注入</h3>
+            <p>条件が揃えば turn 開始時に relevant memories を非同期で取りにいき、後段で零待ち消費します。</p>
+          </article>
+
+          <article class="layer-card">
+            <span class="layer-card__index">6</span>
+            <h3>turn 後の抽出</h3>
+            <p>主代理が書かなかったときだけ、受限 forked agent が transcript から memory 候補を後追いで抽出します。</p>
+          </article>
+
+          <article class="layer-card">
+            <span class="layer-card__index">7</span>
+            <h3>background consolidation</h3>
+            <p>AutoDream gate と lock と時間条件が揃ったときにだけ、memory を整理統合します。</p>
+          </article>
+
+          <article class="layer-card">
+            <span class="layer-card__index">8</span>
+            <h3>permission / containment</h3>
+            <p>directory containment、tool 制約、主代理との排他、team memory の symlink 防御がここに入ります。</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="section-head">
+          <span class="eyebrow">Timeline</span>
+          <h2>1 turn の中でどう関与するか</h2>
+        </div>
+
+        <div class="step-grid">
+          <article class="step-card">
+            <span class="step-card__index">A</span>
+            <h3>最初に index を prompt へ入れる</h3>
+            <p><code>MEMORY.md</code> は index であり、200 行 / 25KB 以内に切り詰められて入口として注入されます。</p>
+          </article>
+
+          <article class="step-card">
+            <span class="step-card__index">B</span>
+            <h3>prefetch を早めに走らせる</h3>
+            <p>auto-memory と relevant-memory gate が有効で、入力条件も満たすときだけ開始します。</p>
+          </article>
+
+          <article class="step-card">
+            <span class="step-card__index">C</span>
+            <h3>関連する本文だけを attachment 化する</h3>
+            <p>選ばれた少数の memory files だけを本文読み込みし、重複注入は <code>readFileState</code> で避けます。</p>
+          </article>
+
+          <article class="step-card">
+            <span class="step-card__index">D</span>
+            <h3>stop hooks 後に追加抽出する</h3>
+            <p>extract-memories gate と mode 条件が揃ったときだけ、background fork が走ります。</p>
+          </article>
+
+          <article class="step-card">
+            <span class="step-card__index">E</span>
+            <h3>AutoDream は間欠的にだけ動く</h3>
+            <p>毎回ではなく、lock、時間門、session 数条件を通ったときだけ consolidation を行います。</p>
+          </article>
+
+          <article class="step-card">
+            <span class="step-card__index">F</span>
+            <h3>次回 turn で再利用される</h3>
+            <p>後続 turn は header scan と selector model で再度 recall し、ファイル駆動ループを作ります。</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="section-head">
+          <span class="eyebrow">Variants</span>
+          <h2>memory 変種を混同しない</h2>
+        </div>
+
+        <div class="table-wrap">
+          <table class="compare-table">
+            <thead>
+              <tr>
+                <th>種類</th>
+                <th>役割</th>
+                <th>落盤先</th>
+                <th>主実装</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Auto memory</td>
+                <td>プロジェクト長期記憶の主線</td>
+                <td><code>&lt;memoryBase&gt;/projects/&lt;repo&gt;/memory/</code></td>
+                <td><code>src/memdir/*</code>、<code>extractMemories</code>、<code>autoDream</code></td>
+              </tr>
+              <tr>
+                <td>Session memory</td>
+                <td>現在セッションの要約ファイル</td>
+                <td>session memory 専用ファイル</td>
+                <td><code>src/services/SessionMemory/</code></td>
+              </tr>
+              <tr>
+                <td>Agent memory</td>
+                <td>agent type 固有の持続記憶</td>
+                <td>user / project / local の各 scope</td>
+                <td><code>src/tools/AgentTool/agentMemory.ts</code></td>
+              </tr>
+              <tr>
+                <td>Team memory</td>
+                <td>auto memory 配下の共有 subtree</td>
+                <td><code>&lt;autoMem&gt;/team/</code></td>
+                <td><code>src/memdir/teamMemPaths.ts</code></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="section-head">
+          <span class="eyebrow">Deep Notes</span>
+          <h2>誤解されやすいが重要な点</h2>
+        </div>
+
+        <div class="card-grid card-grid--two">
+          <article class="card">
+            <h3><code>MEMORY.md</code> は index であって本文 DB ではない</h3>
+            <p>topic file を主体にし、その入口だけを index に置くからこそ、人間が読みやすく監査しやすい構造になります。</p>
+          </article>
+
+          <article class="card">
+            <h3>Recall は vector search ではない</h3>
+            <p>frontmatter header scan と side query selector の組み合わせです。軽量ですが、description の質に依存します。</p>
+          </article>
+
+          <article class="card">
+            <h3>抽出代理と主代理は排他的</h3>
+            <p><code>hasMemoryWritesSince()</code> で主代理がその turn ですでに書いたかを見て、二重保存を防いでいます。</p>
+          </article>
+
+          <article class="card">
+            <h3>Session memory は compaction 専用ではない</h3>
+            <p>compaction は主要 consumer の一つですが、away summary や <code>skillify</code> も参照します。</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="section-head">
+          <span class="eyebrow">Security</span>
+          <h2>特に重要な安全境界</h2>
+        </div>
+
+        <div class="note-grid">
+          <div class="note">
+            <strong>path source の信頼度を分ける</strong>
+            <p><code>autoMemoryDirectory</code> は policy / flag / local / user settings を信頼し、repo 側設定には乗っ取らせません。</p>
+          </div>
+          <div class="note">
+            <strong>受限 <code>canUseTool</code></strong>
+            <p>extract と consolidation は同じ <code>createAutoMemCanUseTool()</code> を使い、read 系と memory directory 内 write だけに絞ります。</p>
+          </div>
+          <div class="note">
+            <strong>containment を実 path で確認する</strong>
+            <p>team memory は文字列 prefix ではなく realpath を含む containment 検査で symlink escape を防ぎます。</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="section-head">
+          <span class="eyebrow">Implementation</span>
+          <h2>最重要の実装片を 6 つだけ見る</h2>
+          <p>ここでは説明境界を決めるコードだけを抜きます。読むときは gate、fallback、deny 分岐に注目してください。</p>
+        </div>
+
+        <div class="impl-grid">
+          <article class="card impl-card">
+            <h3>実装 1: auto memory は常時 ON ではない</h3>
+            <pre class="code-block"><code>export function isAutoMemoryEnabled(): boolean {
+  const envVal = process.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY
+  if (isEnvTruthy(envVal)) return false
+  if (isEnvDefinedFalsy(envVal)) return true
+  if (isEnvTruthy(process.env.CLAUDE_CODE_SIMPLE)) return false
+  if (
+    isEnvTruthy(process.env.CLAUDE_CODE_REMOTE) &&
+    !process.env.CLAUDE_CODE_REMOTE_MEMORY_DIR
+  ) {
+    return false
+  }
+  const settings = getInitialSettings()
+  if (settings.autoMemoryEnabled !== undefined) {
+    return settings.autoMemoryEnabled
+  }
+  return true
+}</code></pre>
+            <p class="impl-note">
+              <strong>読み方:</strong> env、simple mode、remote persistent dir、settings が全部絡みます。
+              memory は「付いていれば常に動く背景機能」ではありません。
+            </p>
+          </article>
+
+          <article class="card impl-card">
+            <h3>実装 2: path 解決には優先順位がある</h3>
+            <pre class="code-block"><code>export const getAutoMemPath = memoize(
+  (): string =&gt; {
+    const override = getAutoMemPathOverride() ?? getAutoMemPathSetting()
+    if (override) {
+      return override
+    }
+    const projectsDir = join(getMemoryBaseDir(), 'projects')
+    return (
+      join(projectsDir, sanitizePath(getAutoMemBase()), 'memory') + sep
+    ).normalize('NFC')
+  },
+  () =&gt; getProjectRoot(),
+)</code></pre>
+            <p class="impl-note">
+              <strong>読み方:</strong> 本質は path 連結ではなく「誰が override できるか」です。
+              信頼できる入力源だけが root を差し替えられるようになっています。
+            </p>
+          </article>
+
+          <article class="card impl-card">
+            <h3>実装 3: relevant-memory prefetch は条件付き</h3>
+            <pre class="code-block"><code>export function startRelevantMemoryPrefetch(...): MemoryPrefetch | undefined {
+  if (
+    !isAutoMemoryEnabled() ||
+    !getFeatureValue_CACHED_MAY_BE_STALE('tengu_moth_copse', false)
+  ) {
+    return undefined
+  }
+
+  const lastUserMessage = messages.findLast(m =&gt; m.type === 'user' && !m.isMeta)
+  if (!lastUserMessage) return undefined
+
+  const input = getUserMessageText(lastUserMessage)
+  if (!input || !/\s/.test(input.trim())) return undefined
+
+  const surfaced = collectSurfacedMemories(messages)
+  if (surfaced.totalBytes &gt;= RELEVANT_MEMORIES_CONFIG.MAX_SESSION_BYTES) {
+    return undefined
+  }
+}</code></pre>
+            <p class="impl-note">
+              <strong>読み方:</strong> gate が開いていても、直近 user message や session 内の既出 memory 量などを満たさなければ始まりません。
+            </p>
+          </article>
+
+          <article class="card impl-card">
+            <h3>実装 4: <code>@agent</code> は無条件で agent memory へは切り替わらない</h3>
+            <pre class="code-block"><code>const memoryDirs = extractAgentMentions(input).flatMap(mention =&gt; {
+  const agentType = mention.replace('agent-', '')
+  const agentDef = agents.find(def =&gt; def.agentType === agentType)
+  return agentDef?.memory
+    ? [getAgentMemoryDir(agentType, agentDef.memory)]
+    : []
+})
+
+const dirs = memoryDirs.length &gt; 0 ? memoryDirs : [getAutoMemPath()]</code></pre>
+            <p class="impl-note">
+              <strong>読み方:</strong> mention した agent 定義に memory scope がある場合だけ切り替えます。
+              それ以外は普通の auto memory へ fallback します。
+            </p>
+          </article>
+
+          <article class="card impl-card">
+            <h3>実装 5: session memory は主 thread 専用の背景要約器</h3>
+            <pre class="code-block"><code>const extractSessionMemory = sequential(async function (context) {
+  const { messages, toolUseContext, querySource } = context
+
+  if (querySource !== 'repl_main_thread') return
+  if (!isSessionMemoryGateEnabled()) return
+  if (!shouldExtractMemory(messages)) return
+
+  markExtractionStarted()
+  const setupContext = createSubagentContext(toolUseContext)
+  const { memoryPath, currentMemory } = await setupSessionMemoryFile(setupContext)
+
+  await runForkedAgent({
+    promptMessages: [createUserMessage({ content: userPrompt })],
+    cacheSafeParams: createCacheSafeParams(context),
+    canUseTool: createMemoryFileCanUseTool(memoryPath),
+    querySource: 'session_memory',
+    forkLabel: 'session_memory',
+    overrides: { readFileState: setupContext.readFileState },
+  })
+})</code></pre>
+            <p class="impl-note">
+              <strong>読み方:</strong> 主 REPL thread でしか動かず、独自 gate と閾値を持ち、forked agent で session summary file を更新します。
+            </p>
+          </article>
+
+          <article class="card impl-card">
+            <h3>実装 6: extract と AutoDream は同じ安全境界を共有する</h3>
+            <pre class="code-block"><code>export function createAutoMemCanUseTool(memoryDir: string): CanUseToolFn {
+  return async (tool, input) =&gt; {
+    if (tool.name === REPL_TOOL_NAME) {
+      return { behavior: 'allow' as const, updatedInput: input }
+    }
+
+    if (
+      tool.name === FILE_READ_TOOL_NAME ||
+      tool.name === GREP_TOOL_NAME ||
+      tool.name === GLOB_TOOL_NAME
+    ) {
+      return { behavior: 'allow' as const, updatedInput: input }
+    }
+
+    if (tool.name === BASH_TOOL_NAME) {
+      // only read-only bash
+    }
+
+    if ((tool.name === FILE_EDIT_TOOL_NAME || tool.name === FILE_WRITE_TOOL_NAME)) {
+      // only within auto-memory directory
+    }
+
+    return denyAutoMemTool(tool, '...')
+  }
+}</code></pre>
+            <p class="impl-note">
+              <strong>読み方:</strong> 重要なのは「何を許すか」より「どこまでに制限するか」です。
+              背景 memory 代理の能力面を、監査しやすい境界の内側に固定しています。
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <section class="panel panel--dense">
+        <div class="section-head">
+          <span class="eyebrow">My Judgment</span>
+          <h2>結論</h2>
+        </div>
+        <p>
+          この memory 設計の最大の長所は「賢さ」よりも <strong>工学的な説明可能性</strong> にあります。
+          filesystem 上に見える形で、debug でき、権限を切り、必要なら人間が直せる。
+          代わりに層は増え、規則も増えるので、実装者には本当に構造を理解することが要求されます。
+        </p>
+      </section>
+    </main>
+
+    <footer class="footer wrap">
+      <p>完全な中国語版は <a href="./zh/memory.html">zh/memory.html</a> に残しています。</p>
+    </footer>
+  </body>
+</html>

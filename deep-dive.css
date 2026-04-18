@@ -1,0 +1,49 @@
+.diagram {
+  margin-top: 0.5rem;
+  padding: 16px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.62);
+  overflow-x: auto;
+}
+
+.diagram svg {
+  width: 100%;
+  height: auto;
+  min-width: 760px;
+  display: block;
+}
+
+.diagram-caption {
+  margin-top: 14px;
+  padding: 14px 16px;
+  border-radius: var(--radius-sm);
+  background:
+    linear-gradient(135deg, rgba(36, 68, 56, 0.06), rgba(182, 84, 47, 0.06)),
+    var(--panel-strong);
+  border: 1px solid var(--line);
+}
+
+.diagram-caption p {
+  margin: 0;
+  color: var(--ink);
+}
+
+.diagram-caption p + p {
+  margin-top: 0.6rem;
+}
+
+.topnav .is-active {
+  font-weight: 600;
+}
+
+/* keep the deep-dive panel spacing compact */
+.panel + .panel {
+  /* inherits from .stack gap */
+}
+
+@media (max-width: 700px) {
+  .diagram {
+    padding: 10px;
+  }
+}

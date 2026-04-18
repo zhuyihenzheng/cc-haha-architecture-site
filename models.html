@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>cc-haha-main 思考モデルと理解問題</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="wrap topbar__inner">
+        <a class="brand" href="./index.html">cc-haha-main / Architecture Notebook</a>
+        <nav class="topnav">
+          <a href="./index.html">概要</a>
+          <a href="./runtime.html">ランタイム</a>
+          <a href="./memory.html">Memory</a>
+          <a href="./patterns.html">設計パターン</a>
+          <a class="is-active" href="./models.html">モデルと設問</a>
+          <a href="./forked-agent.html">Forked Agent ★</a>
+          <span class="lang-switch">
+            <a class="is-lang-active" href="./models.html" lang="ja">日本語</a>
+            <a href="./zh/models.html" lang="zh-CN">中文</a>
+          </span>
+        </nav>
+      </div>
+    </header>
+
+    <main class="wrap stack">
+      <section class="hero panel hero--narrow">
+        <div class="hero__copy">
+          <span class="eyebrow">Mental Models</span>
+          <h1>このコードを理解するには、モジュール名ではなく「働き方のモデル」を掴む必要がある。</h1>
+          <p class="lead">
+            このページでは、最重要の 10 モデル、議論が割れやすい 3 点、
+            そして暗記と理解を見分ける 10 問をまとめます。
+          </p>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="section-head">
+          <span class="eyebrow">Ten Models</span>
+          <h2>最重要の 10 モデル</h2>
+        </div>
+
+        <div class="card-grid card-grid--two">
+          <article class="card">
+            <h3>1. Runtime-first, not UI-first</h3>
+            <p>UI は殻であり、価値の中心は query、tools、stop hooks、background services にあります。</p>
+          </article>
+
+          <article class="card">
+            <h3>2. 1 turn = 中心状態機</h3>
+            <p>1 回の turn は API call 1 発ではなく、stream、tool use、attachment、recovery の連なりです。</p>
+          </article>
+
+          <article class="card">
+            <h3>3. Fast path 起動</h3>
+            <p>大型 CLI では cold start 自体が設計対象です。起動分流は「見た目の汚れ」ではなく戦略です。</p>
+          </article>
+
+          <article class="card">
+            <h3>4. 能力は統一登録し、実行は文脈で絞る</h3>
+            <p>統一面を持ちつつ、permission と feature gate で本当に使える能力を狭めています。</p>
+          </article>
+
+          <article class="card">
+            <h3>5. Forked agent は内部 primitive</h3>
+            <p>multi-agent 機能の一部ではなく、多くの背景処理が使う再利用可能 runtime と見るべきです。</p>
+          </article>
+
+          <article class="card">
+            <h3>6. Context は予算</h3>
+            <p>memory prefetch、session memory、compaction はすべて prompt 負荷の管理として読むと筋が通ります。</p>
+          </article>
+
+          <article class="card">
+            <h3>7. Memory はファイル分層システム</h3>
+            <p>ブラックボックス storage ではなく、可読・可監査・可修正な filesystem memory です。</p>
+          </article>
+
+          <article class="card">
+            <h3>8. Stop hook は turn の一部</h3>
+            <p>モデル出力が止まった時点で終わりではなく、条件付きの収尾まで含めて turn です。</p>
+          </article>
+
+          <article class="card">
+            <h3>9. 安全は能力逃逸モデルで考える</h3>
+            <p>真に防ぎたいのは権限拡大、directory escape、symlink 漏れ、tool 前提の崩壊です。</p>
+          </article>
+
+          <article class="card">
+            <h3>10. 上位境界は安定、下位実装は交換可能</h3>
+            <p>Remote / Bridge / Computer Use では protocol を守りながら executor を差し替える設計が見えます。</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="section-head">
+          <span class="eyebrow">Three Debates</span>
+          <h2>議論が荒れやすい 3 点</h2>
+          <p>これは issue 統計ではなく、コード構造を見た上でのレビュー観点です。</p>
+        </div>
+
+        <div class="card-grid">
+          <article class="card">
+            <h3>1. 大きな <code>query</code> vs より細かな分解</h3>
+            <p><strong>擁護側の強い論点:</strong> turn の不変条件を散らすと token threshold、attachments、compact が衝突しやすい。</p>
+            <p><strong>反対側の強い論点:</strong> 中心ファイルが太りすぎると、保守は作者の頭の中にしか存在しなくなる。</p>
+          </article>
+
+          <article class="card">
+            <h3>2. forked agent 再利用 vs 背景機能ごとの専用実装</h3>
+            <p><strong>擁護側の強い論点:</strong> cache、tool surface、message model、permission を共有できる。</p>
+            <p><strong>反対側の強い論点:</strong> 本来は決定的であってほしい保守処理が prompt 品質に引きずられる。</p>
+          </article>
+
+          <article class="card">
+            <h3>3. file-based memory vs vector / structured memory</h3>
+            <p><strong>擁護側の強い論点:</strong> 説明可能で監査しやすく、terminal agent に向いている。</p>
+            <p><strong>反対側の強い論点:</strong> recall 品質が frontmatter や prompt 設計に依存しやすく、ロジックも散らばる。</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="section-head">
+          <span class="eyebrow">Ten Questions</span>
+          <h2>本当に理解しているかを見る 10 問</h2>
+          <p>「どのファイルにあるか」ではなく、制約・因果・失敗モードを説明できるかを見ます。</p>
+        </div>
+
+        <div class="card-grid card-grid--two">
+          <article class="card">
+            <h3>1. なぜ <code>compact</code> と <code>session_memory</code> は blocking-limit の例外なのか</h3>
+            <p><strong>観点:</strong> 自分で自分を context ceiling で止める死活問題を説明できるか。</p>
+          </article>
+
+          <article class="card">
+            <h3>2. なぜ relevant memory は prefetch なのか</h3>
+            <p><strong>観点:</strong> 同期 recall にしない理由を、遅延隠蔽と主線保護の両方から説明できるか。</p>
+          </article>
+
+          <article class="card">
+            <h3>3. auto / session / agent / team memory の境界は何か</h3>
+            <p><strong>観点:</strong> 作用域、寿命、落盤位置、責務を混同せずに分けられるか。</p>
+          </article>
+
+          <article class="card">
+            <h3>4. なぜ <code>MEMORY.md</code> は本文倉庫ではなく索引なのか</h3>
+            <p><strong>観点:</strong> truncation、監査性、保守性、recall cost を繋げて説明できるか。</p>
+          </article>
+
+          <article class="card">
+            <h3>5. 高リスク write tool を追加するとき、どの層を確認すべきか</h3>
+            <p><strong>観点:</strong> tool registration、permission、REPL wrapper、forked-agent 制約まで見えているか。</p>
+          </article>
+
+          <article class="card">
+            <h3>6. なぜ <code>extractMemories</code> と <code>autoDream</code> は同じ <code>canUseTool</code> 境界を共有するのか</h3>
+            <p><strong>観点:</strong> 再利用しているのがコードだけではなく security policy でもあると理解しているか。</p>
+          </article>
+
+          <article class="card">
+            <h3>7. team memory に <code>realpathDeepestExisting()</code> が必要な理由は何か</h3>
+            <p><strong>観点:</strong> 文字列 prefix 判定だけでは防げない symlink escape を説明できるか。</p>
+          </article>
+
+          <article class="card">
+            <h3>8. 新しい entry mode を top-level import で足してはいけないのはなぜか</h3>
+            <p><strong>観点:</strong> fast path と cold start の観点から話せるか。</p>
+          </article>
+
+          <article class="card">
+            <h3>9. stop hooks はなぜ optional plugin 扱いでは足りないのか</h3>
+            <p><strong>観点:</strong> turn 完了語義と background maintenance の結びつきを説明できるか。</p>
+          </article>
+
+          <article class="card">
+            <h3>10. agent memory scope 付きの <code>@agent</code> で recall 先を切り替える理由は何か</h3>
+            <p><strong>観点:</strong> 文脈隔離と役割専用記憶の意図を捉えているか。</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="panel panel--dense">
+        <div class="section-head">
+          <span class="eyebrow">Bottom Line</span>
+          <h2>このページで掴んでほしいこと</h2>
+        </div>
+        <p>
+          難しいのはファイル数ではありません。
+          <strong>主対話、background subagent、長期記憶、権限制約、remote 実行</strong>
+          を同じ runtime の論理で扱っている点がこのコードの本当の難所であり、同時に価値でもあります。
+        </p>
+      </section>
+    </main>
+
+    <footer class="footer wrap">
+      <p>中国語の詳細版は <a href="./zh/models.html">zh/models.html</a> に残しています。</p>
+    </footer>
+  </body>
+</html>

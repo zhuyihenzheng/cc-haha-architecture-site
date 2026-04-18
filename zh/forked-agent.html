@@ -1,0 +1,882 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>cc-haha-main · Forked Agent 深挖</title>
+    <link rel="stylesheet" href="../styles.css" />
+    <link rel="stylesheet" href="../deep-dive.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="wrap topbar__inner">
+        <a class="brand" href="./index.html">cc-haha-main / Architecture Notebook</a>
+        <nav class="topnav">
+          <a href="./index.html">概览</a>
+          <a href="./runtime.html">运行时</a>
+          <a href="./memory.html">Memory</a>
+          <a href="./patterns.html">模式与取舍</a>
+          <a href="./models.html">模型与题</a>
+          <a class="is-active" href="./forked-agent.html">Forked Agent ★</a>
+          <span class="lang-switch">
+            <a href="../forked-agent.html" lang="ja">日本語</a>
+            <a class="is-lang-active" href="./forked-agent.html" lang="zh-CN">中文</a>
+          </span>
+        </nav>
+      </div>
+    </header>
+
+    <main class="wrap stack">
+      <section class="hero panel hero--narrow">
+        <div class="hero__copy">
+          <span class="eyebrow">The Hidden Primitive</span>
+          <h1>这份源码最值得学的，是一个叫 <code>runForkedAgent</code> 的执行基元。</h1>
+          <p class="lead">
+            看起来像“多 Agent 功能”，实际上它是 9 套后台能力共用的同一条
+            <strong>受限 · 缓存共享 · 隔离</strong> 子代理 runtime。
+            理解这一点，比记住文件树更能让你读懂这个仓库。
+          </p>
+          <div class="callout callout--compact">
+            <p>
+              结论先给：在 <code>src/</code> 下共有 <strong>11 个文件</strong> import
+              <code>runForkedAgent</code>。其中 9 个是实际调用方（另外两个是定义文件和 query 自引）。
+              它们覆盖了记忆抽取、记忆整理、会话记忆、压缩、Agent Tool 子代理、子代理进度汇总、prompt 建议、推测、side question —— 几乎所有的“非用户主线工作”。
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="section-head">
+          <span class="eyebrow">Fan-out</span>
+          <h2>一份实现，九个调用点</h2>
+          <p>下图是按源码 grep 出的真实调用方。最中间的盒子就是 <code>src/utils/forkedAgent.ts</code>。</p>
+        </div>
+
+        <div class="diagram">
+          <svg viewBox="0 0 980 520" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="runForkedAgent callers fan-out diagram">
+            <defs>
+              <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M0,0 L10,5 L0,10 Z" fill="#55665e" />
+              </marker>
+              <linearGradient id="core" x1="0" x2="1" y1="0" y2="1">
+                <stop offset="0" stop-color="#244438" />
+                <stop offset="1" stop-color="#6c8f7c" />
+              </linearGradient>
+              <linearGradient id="caller" x1="0" x2="0" y1="0" y2="1">
+                <stop offset="0" stop-color="#fffdf6" />
+                <stop offset="1" stop-color="#f1e8d4" />
+              </linearGradient>
+            </defs>
+
+            <rect x="360" y="215" width="260" height="90" rx="16" fill="url(#core)"/>
+            <text x="490" y="252" text-anchor="middle" fill="#f7f2e8" font-family="Iowan Old Style, serif" font-size="22" font-weight="700">runForkedAgent</text>
+            <text x="490" y="276" text-anchor="middle" fill="#d8e4dc" font-size="12" font-family="SF Mono, Menlo, monospace">src/utils/forkedAgent.ts</text>
+            <text x="490" y="293" text-anchor="middle" fill="#d8e4dc" font-size="12">cache-safe · isolated · gated</text>
+
+            <!-- 9 callers positioned around the core -->
+            <g font-family="Avenir Next, sans-serif" font-size="13" fill="#18261f">
+              <!-- top row -->
+              <g>
+                <rect x="20" y="40"  width="200" height="60" rx="14" fill="url(#caller)" stroke="rgba(24,38,31,0.18)"/>
+                <text x="120" y="65" text-anchor="middle" font-weight="700">Extract Memories</text>
+                <text x="120" y="86" text-anchor="middle" font-size="11" fill="#55665e">services/extractMemories/</text>
+              </g>
+              <g>
+                <rect x="260" y="40" width="200" height="60" rx="14" fill="url(#caller)" stroke="rgba(24,38,31,0.18)"/>
+                <text x="360" y="65" text-anchor="middle" font-weight="700">Auto Dream</text>
+                <text x="360" y="86" text-anchor="middle" font-size="11" fill="#55665e">services/autoDream/</text>
+              </g>
+              <g>
+                <rect x="500" y="40" width="200" height="60" rx="14" fill="url(#caller)" stroke="rgba(24,38,31,0.18)"/>
+                <text x="600" y="65" text-anchor="middle" font-weight="700">Session Memory</text>
+                <text x="600" y="86" text-anchor="middle" font-size="11" fill="#55665e">services/SessionMemory/</text>
+              </g>
+              <g>
+                <rect x="740" y="40" width="220" height="60" rx="14" fill="url(#caller)" stroke="rgba(24,38,31,0.18)"/>
+                <text x="850" y="65" text-anchor="middle" font-weight="700">Compact / Summary</text>
+                <text x="850" y="86" text-anchor="middle" font-size="11" fill="#55665e">services/compact/</text>
+              </g>
+
+              <!-- middle side -->
+              <g>
+                <rect x="20" y="235" width="200" height="60" rx="14" fill="url(#caller)" stroke="rgba(24,38,31,0.18)"/>
+                <text x="120" y="260" text-anchor="middle" font-weight="700">Agent Summary</text>
+                <text x="120" y="281" text-anchor="middle" font-size="11" fill="#55665e">services/AgentSummary/</text>
+              </g>
+              <g>
+                <rect x="740" y="235" width="220" height="60" rx="14" fill="url(#caller)" stroke="rgba(24,38,31,0.18)"/>
+                <text x="850" y="260" text-anchor="middle" font-weight="700">Prompt Suggestion</text>
+                <text x="850" y="281" text-anchor="middle" font-size="11" fill="#55665e">services/PromptSuggestion/</text>
+              </g>
+
+              <!-- bottom row -->
+              <g>
+                <rect x="20" y="430"  width="200" height="60" rx="14" fill="url(#caller)" stroke="rgba(24,38,31,0.18)"/>
+                <text x="120" y="455" text-anchor="middle" font-weight="700">Speculation</text>
+                <text x="120" y="476" text-anchor="middle" font-size="11" fill="#55665e">services/PromptSuggestion/</text>
+              </g>
+              <g>
+                <rect x="260" y="430" width="200" height="60" rx="14" fill="url(#caller)" stroke="rgba(24,38,31,0.18)"/>
+                <text x="360" y="455" text-anchor="middle" font-weight="700">Side Question</text>
+                <text x="360" y="476" text-anchor="middle" font-size="11" fill="#55665e">utils/sideQuestion.ts</text>
+              </g>
+              <g>
+                <rect x="500" y="430" width="200" height="60" rx="14" fill="url(#caller)" stroke="rgba(24,38,31,0.18)"/>
+                <text x="600" y="455" text-anchor="middle" font-weight="700">Agent Tool</text>
+                <text x="600" y="476" text-anchor="middle" font-size="11" fill="#55665e">tools/AgentTool/</text>
+              </g>
+              <g>
+                <rect x="740" y="430" width="220" height="60" rx="14" fill="url(#caller)" stroke="rgba(24,38,31,0.18)"/>
+                <text x="850" y="455" text-anchor="middle" font-weight="700">/btw &amp; toolResultStorage</text>
+                <text x="850" y="476" text-anchor="middle" font-size="11" fill="#55665e">commands/btw, utils/</text>
+              </g>
+            </g>
+
+            <!-- arrows -->
+            <g stroke="#55665e" stroke-width="1.4" fill="none" marker-end="url(#arr)">
+              <path d="M120,100 C120,160 360,170 430,215"/>
+              <path d="M360,100 C360,160 430,180 450,215"/>
+              <path d="M600,100 C600,160 540,180 530,215"/>
+              <path d="M850,100 C850,160 620,170 550,215"/>
+              <path d="M220,265 L360,260"/>
+              <path d="M740,265 L620,260"/>
+              <path d="M120,430 C120,370 360,360 430,305"/>
+              <path d="M360,430 C360,370 430,340 450,305"/>
+              <path d="M600,430 C600,370 540,340 530,305"/>
+              <path d="M850,430 C850,370 620,360 550,305"/>
+            </g>
+          </svg>
+        </div>
+
+        <div class="diagram-caption">
+          <p>
+            统计来源：<code>grep -r runForkedAgent src/</code>，11 文件、27 处调用（含定义和自引用）。这套数字的含义是：如果你改动
+            <code>forkedAgent.ts</code>，一次会影响到至少 <strong>9 个</strong>后台子系统。这是判断它“是不是基元”的最直接信号。
+          </p>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="section-head">
+          <span class="eyebrow">Why It Matters</span>
+          <h2>这个基元到底解了什么问题</h2>
+        </div>
+
+        <div class="card-grid card-grid--two">
+          <article class="card">
+            <h3>问题 1：缓存共享</h3>
+            <p>
+              如果每个后台能力都自己发一次 API 调用，Anthropic 的 prompt cache 全部 miss，成本和延迟都会爆炸。
+              <code>runForkedAgent</code> 强制接收 <code>CacheSafeParams</code>，保证 system prompt / tools / model / messages
+              前缀都与主对话一致。
+            </p>
+          </article>
+          <article class="card">
+            <h3>问题 2：状态隔离</h3>
+            <p>
+              后台代理不能污染主对话的文件读缓存、abort controller、app state。<code>createSubagentContext</code>
+              默认把所有可变状态克隆或置空，只在显式 <code>shareSetAppState</code> 等 opt-in 场景才共享。
+            </p>
+          </article>
+          <article class="card">
+            <h3>问题 3：权限边界</h3>
+            <p>
+              每个调用方都要传自己的 <code>canUseTool</code>。例如 extractMemories/autoDream 共享一条只允许 Read/Grep/Glob/只读 Bash、以及 memory 目录内 Edit/Write 的规则；Agent Tool 则用用户定义的工具子集。
+            </p>
+          </article>
+          <article class="card">
+            <h3>问题 4：观测统一</h3>
+            <p>
+              入口自带 <code>tengu_fork_agent_query</code> 事件、usage 累计、sidechain transcript 记录。
+              9 个调用方不用各写一遍 telemetry，能力面反而更容易审计。
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="section-head">
+          <span class="eyebrow">The Contract</span>
+          <h2>核心契约：<code>CacheSafeParams</code></h2>
+          <p>
+            真正让这套模式成立的，不是 <code>runForkedAgent</code> 自己的代码，而是它要求调用方签订的 <strong>缓存契约</strong>。下图是 Anthropic prompt cache 的 key 构成：只要这几个字段和父对话一致，fork 出来的子代理在第一次请求就是热缓存。
+          </p>
+        </div>
+
+        <div class="diagram">
+          <svg viewBox="0 0 960 360" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="CacheSafeParams cache key composition">
+            <defs>
+              <linearGradient id="cacheKey" x1="0" x2="1" y1="0" y2="0">
+                <stop offset="0" stop-color="#b6542f"/>
+                <stop offset="1" stop-color="#244438"/>
+              </linearGradient>
+            </defs>
+
+            <rect x="40" y="30" width="880" height="70" rx="14" fill="url(#cacheKey)"/>
+            <text x="480" y="62" text-anchor="middle" fill="#f7f2e8" font-family="Iowan Old Style, serif" font-size="22" font-weight="700">Anthropic prompt cache key</text>
+            <text x="480" y="82" text-anchor="middle" fill="#f7e3d2" font-size="12">只要下方字段全部与父一致 → 子代理首次调用就命中缓存</text>
+
+            <g font-family="Avenir Next, sans-serif" font-size="13" fill="#18261f">
+              <g>
+                <rect x="40" y="140" width="170" height="78" rx="12" fill="#fffdf6" stroke="rgba(24,38,31,0.2)"/>
+                <text x="125" y="165" text-anchor="middle" font-weight="700">systemPrompt</text>
+                <text x="125" y="188" text-anchor="middle" font-size="11" fill="#55665e">system 指令 + memory 索引</text>
+                <text x="125" y="206" text-anchor="middle" font-size="11" fill="#55665e">+ userContext / systemContext</text>
+              </g>
+              <g>
+                <rect x="225" y="140" width="170" height="78" rx="12" fill="#fffdf6" stroke="rgba(24,38,31,0.2)"/>
+                <text x="310" y="165" text-anchor="middle" font-weight="700">tools</text>
+                <text x="310" y="188" text-anchor="middle" font-size="11" fill="#55665e">注册工具列表</text>
+                <text x="310" y="206" text-anchor="middle" font-size="11" fill="#55665e">裁剪会 miss，顺序也有影响</text>
+              </g>
+              <g>
+                <rect x="410" y="140" width="170" height="78" rx="12" fill="#fffdf6" stroke="rgba(24,38,31,0.2)"/>
+                <text x="495" y="165" text-anchor="middle" font-weight="700">model</text>
+                <text x="495" y="188" text-anchor="middle" font-size="11" fill="#55665e">含 thinking / budget</text>
+                <text x="495" y="206" text-anchor="middle" font-size="11" fill="#55665e">maxOutputTokens 会夹 budget</text>
+              </g>
+              <g>
+                <rect x="595" y="140" width="170" height="78" rx="12" fill="#fffdf6" stroke="rgba(24,38,31,0.2)"/>
+                <text x="680" y="165" text-anchor="middle" font-weight="700">forkContextMessages</text>
+                <text x="680" y="188" text-anchor="middle" font-size="11" fill="#55665e">父消息前缀</text>
+                <text x="680" y="206" text-anchor="middle" font-size="11" fill="#55665e">不能丢/重排</text>
+              </g>
+              <g>
+                <rect x="780" y="140" width="140" height="78" rx="12" fill="#fffdf6" stroke="rgba(24,38,31,0.2)"/>
+                <text x="850" y="165" text-anchor="middle" font-weight="700">thinkingConfig</text>
+                <text x="850" y="188" text-anchor="middle" font-size="11" fill="#55665e">被 toolUseContext</text>
+                <text x="850" y="206" text-anchor="middle" font-size="11" fill="#55665e">隐式携带</text>
+              </g>
+            </g>
+
+            <g stroke="#244438" stroke-width="1.2" stroke-dasharray="4 4" fill="none">
+              <path d="M125,140 L220,100"/>
+              <path d="M310,140 L420,100"/>
+              <path d="M495,140 L540,100"/>
+              <path d="M680,140 L660,100"/>
+              <path d="M850,140 L780,100"/>
+            </g>
+
+            <g font-family="Avenir Next, sans-serif" font-size="13" fill="#18261f">
+              <rect x="40" y="260" width="880" height="70" rx="12" fill="rgba(182,84,47,0.10)" stroke="rgba(182,84,47,0.28)"/>
+              <text x="60" y="287" font-weight="700" fill="#7a3818">典型违约</text>
+              <text x="60" y="308" font-size="12" fill="#3d2514">
+                ① extractMemories 用了不同 tool list → 整个子代理第一次就冷缓存；
+                ② compact 自己显式 <tspan font-family="SF Mono, Menlo, monospace">skipCacheWrite=true</tspan>，因为它不会再被复用；
+              </text>
+              <text x="60" y="324" font-size="12" fill="#3d2514">
+                ③ 设置 <tspan font-family="SF Mono, Menlo, monospace">maxOutputTokens</tspan> 会同时改 budget_tokens，把 thinking 配置写入缓存 key，老模型会因此 miss — 注释里有专门警告。
+              </text>
+            </g>
+          </svg>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="section-head">
+          <span class="eyebrow">Code Walk</span>
+          <h2>把契约落到类型：<code>CacheSafeParams</code> 定义</h2>
+          <p>
+            这一段代码是整个设计的“宪法”。读它的时候要反过来读：它列出了<strong>哪些字段是必须从父继承的</strong>，其余都可以 override。
+          </p>
+        </div>
+
+        <article class="card impl-card">
+          <h3>实现 A：父子共享的五项</h3>
+          <pre class="code-block"><code>export type CacheSafeParams = {
+  /** System prompt - must match parent for cache hits */
+  systemPrompt: SystemPrompt
+  /** User context - prepended to messages, affects cache */
+  userContext: { [k: string]: string }
+  /** System context - appended to system prompt, affects cache */
+  systemContext: { [k: string]: string }
+  /** Tool use context containing tools, model, and other options */
+  toolUseContext: ToolUseContext
+  /** Parent context messages for prompt cache sharing */
+  forkContextMessages: Message[]
+}</code></pre>
+          <p class="impl-note">
+            <strong>读法：</strong>五个字段，五条不变量。thinkingConfig 没有单独列出，因为它嵌在 <code>toolUseContext.options</code> 里，属于“不要轻易改 options”的一部分。注释里有专门警告：<em>如果 fork 设置 <code>maxOutputTokens</code>，<code>claude.ts</code> 会把 budget_tokens 也夹断，从而破坏缓存</em>。
+          </p>
+          <div class="ref-list">
+            <span class="ref-label">参照代码</span>
+            <span class="ref-chip"><code>src/utils/forkedAgent.ts:57-68</code></span>
+          </div>
+        </article>
+
+        <article class="card impl-card">
+          <h3>实现 B：<code>createSubagentContext</code> 的“默认隔离”策略</h3>
+          <pre class="code-block"><code>return {
+  // 可变状态默认克隆，保持隔离
+  readFileState: cloneFileStateCache(
+    overrides?.readFileState ?? parentContext.readFileState,
+  ),
+  nestedMemoryAttachmentTriggers: new Set&lt;string&gt;(),
+  loadedNestedMemoryPaths: new Set&lt;string&gt;(),
+  dynamicSkillDirTriggers: new Set&lt;string&gt;(),
+  discoveredSkillNames: new Set&lt;string&gt;(),
+  toolDecisions: undefined,
+  // contentReplacementState 默认克隆而非清空：fork 要读父消息里
+  // 原始 tool_use_id，否则 wire prefix 会漂移 → cache miss。
+  contentReplacementState:
+    overrides?.contentReplacementState ??
+    (parentContext.contentReplacementState
+      ? cloneContentReplacementState(parentContext.contentReplacementState)
+      : undefined),
+
+  abortController,      // 默认是父的 child controller — 父 abort 会传播
+  getAppState,          // 默认包一层 shouldAvoidPermissionPrompts
+  setAppState: overrides?.shareSetAppState ? parentContext.setAppState : () =&gt; {},
+  setInProgressToolUseIDs: () =&gt; {},
+  setResponseLength: ... ? parentContext.setResponseLength : () =&gt; {},
+  updateFileHistoryState: () =&gt; {},
+  // UI 回调：子代理不得触碰主 UI
+  addNotification: undefined,
+  setToolJSX: undefined,
+  setStreamMode: undefined,
+  setSDKStatus: undefined,
+  openMessageSelector: undefined,
+}</code></pre>
+          <p class="impl-note">
+            <strong>读法：</strong>默认把 <em>所有</em>回向父写入的通道断开——要么克隆、要么置空、要么 <code>() =&gt; {}</code>。调用方必须<em>显式</em> opt-in，才能共享 <code>setAppState</code>、<code>setResponseLength</code>、<code>abortController</code>。这是“默认安全、显式放权”的教科书式实现。
+          </p>
+          <div class="ref-list">
+            <span class="ref-label">参照代码</span>
+            <span class="ref-chip"><code>src/utils/forkedAgent.ts:345-462</code></span>
+            <span class="ref-chip"><code>SubagentContextOverrides</code></span>
+          </div>
+        </article>
+
+        <article class="card impl-card">
+          <h3>实现 C：主循环就是一个 <code>query()</code> 再消费</h3>
+          <pre class="code-block"><code>export async function runForkedAgent({
+  promptMessages,
+  cacheSafeParams,
+  canUseTool,
+  querySource,
+  forkLabel,
+  overrides,
+  maxOutputTokens, maxTurns, onMessage, skipTranscript, skipCacheWrite,
+}: ForkedAgentParams): Promise&lt;ForkedAgentResult&gt; {
+  const { systemPrompt, userContext, systemContext, toolUseContext,
+          forkContextMessages } = cacheSafeParams
+
+  // 关键一步：父 context 被包成 subagent context（克隆、断通道）
+  const isolatedToolUseContext = createSubagentContext(toolUseContext, overrides)
+
+  // 父前缀 + 本次 fork 的 prompt。filterIncompleteToolCalls 故意不跑——
+  // 留待下游 ensureToolResultPairing 修复，保证跟主线一样的 post-repair 前缀。
+  const initialMessages: Message[] = [...forkContextMessages, ...promptMessages]
+
+  try {
+    for await (const message of query({
+      messages: initialMessages,
+      systemPrompt, userContext, systemContext,
+      canUseTool,                 // &lt;- 每个调用方自带
+      toolUseContext: isolatedToolUseContext,
+      querySource,                // &lt;- 'compact' / 'session_memory' / 'agent' ...
+      maxOutputTokensOverride: maxOutputTokens,
+      maxTurns,
+      skipCacheWrite,
+    })) {
+      // accumulateUsage, recordSidechainTranscript, onMessage ...
+    }
+  } finally {
+    // 释放克隆的文件状态缓存内存，并清空前缀引用
+    isolatedToolUseContext.readFileState.clear()
+    initialMessages.length = 0
+  }
+}</code></pre>
+          <p class="impl-note">
+            <strong>读法：</strong>仔细看：这个“子代理”并没有新世界，它就是另一次 <code>query()</code>。所谓“forked agent”就是——用同一个 <code>query</code> 状态机，带上父 context 的前缀、父缓存 key、父权限的收紧子集、一个新的 <code>querySource</code>——去跑一段被定向好的对话。
+          </p>
+          <div class="ref-list">
+            <span class="ref-label">参照代码</span>
+            <span class="ref-chip"><code>src/utils/forkedAgent.ts:489-604</code></span>
+          </div>
+        </article>
+      </section>
+
+      <section class="panel">
+        <div class="section-head">
+          <span class="eyebrow">Lifecycle</span>
+          <h2>一次 fork 的完整时序</h2>
+          <p>用 stop hook 后的 extractMemories 举例：它是最“典型的”fork 生命周期，其他 8 个调用方都是这个模板的变体。</p>
+        </div>
+
+        <div class="diagram">
+          <svg viewBox="0 0 980 520" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Forked agent lifecycle sequence">
+            <defs>
+              <marker id="arr2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+                <path d="M0,0 L10,5 L0,10 Z" fill="#244438"/>
+              </marker>
+              <marker id="arr3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+                <path d="M0,0 L10,5 L0,10 Z" fill="#b6542f"/>
+              </marker>
+            </defs>
+            <g font-family="Avenir Next, sans-serif">
+              <!-- lifelines -->
+              <g stroke="rgba(24,38,31,0.18)" stroke-dasharray="3 3">
+                <line x1="90" y1="70" x2="90" y2="490"/>
+                <line x1="300" y1="70" x2="300" y2="490"/>
+                <line x1="510" y1="70" x2="510" y2="490"/>
+                <line x1="720" y1="70" x2="720" y2="490"/>
+                <line x1="900" y1="70" x2="900" y2="490"/>
+              </g>
+              <!-- headers -->
+              <g fill="#18261f" font-weight="700" font-size="13" text-anchor="middle">
+                <rect x="30" y="30" width="120" height="38" rx="10" fill="#efe7d8" stroke="rgba(24,38,31,0.2)"/>
+                <text x="90" y="55">REPL (主线)</text>
+                <rect x="240" y="30" width="120" height="38" rx="10" fill="#efe7d8" stroke="rgba(24,38,31,0.2)"/>
+                <text x="300" y="55">query() loop</text>
+                <rect x="450" y="30" width="120" height="38" rx="10" fill="#efe7d8" stroke="rgba(24,38,31,0.2)"/>
+                <text x="510" y="55">stopHooks</text>
+                <rect x="660" y="30" width="120" height="38" rx="10" fill="#efe7d8" stroke="rgba(24,38,31,0.2)"/>
+                <text x="720" y="55">runForkedAgent</text>
+                <rect x="840" y="30" width="120" height="38" rx="10" fill="#efe7d8" stroke="rgba(24,38,31,0.2)"/>
+                <text x="900" y="55">query() (fork)</text>
+              </g>
+
+              <!-- arrows -->
+              <g stroke="#244438" stroke-width="1.4" fill="none" marker-end="url(#arr2)">
+                <path d="M95,95 L295,95"/>
+                <path d="M305,150 L505,150"/>
+                <path d="M515,200 L715,200"/>
+                <path d="M725,260 L895,260"/>
+                <path d="M895,320 L725,320" marker-end="url(#arr3)" stroke="#b6542f"/>
+                <path d="M715,370 L515,370" marker-end="url(#arr3)" stroke="#b6542f"/>
+                <path d="M305,420 L95,420" marker-end="url(#arr3)" stroke="#b6542f"/>
+              </g>
+
+              <!-- labels -->
+              <g font-size="12" fill="#18261f">
+                <text x="195" y="87" text-anchor="middle">用户输入 → 推进一回合</text>
+                <text x="195" y="108" text-anchor="middle" fill="#55665e" font-size="10">cli.tsx / screens/REPL.tsx</text>
+
+                <text x="405" y="142" text-anchor="middle">回合内的流/工具跑完</text>
+                <text x="405" y="163" text-anchor="middle" fill="#55665e" font-size="10">query.ts: queryLoop</text>
+
+                <text x="615" y="192" text-anchor="middle">handleStopHooks()</text>
+                <text x="615" y="213" text-anchor="middle" fill="#55665e" font-size="10">gate: EXTRACT_MEMORIES + isExtractModeActive</text>
+
+                <text x="810" y="252" text-anchor="middle">createCacheSafeParams()</text>
+                <text x="810" y="273" text-anchor="middle" fill="#55665e" font-size="10">+ createAutoMemCanUseTool()</text>
+
+                <text x="810" y="313" text-anchor="middle" fill="#7a3818">query({ ..., querySource: 'agent:extract_memories' })</text>
+                <text x="810" y="334" text-anchor="middle" fill="#55665e" font-size="10">父前缀 + 限定 canUseTool</text>
+
+                <text x="615" y="362" text-anchor="middle" fill="#7a3818">forkedAgentResult: messages + usage</text>
+                <text x="615" y="383" text-anchor="middle" fill="#55665e" font-size="10">写入 memory 目录 / tengu_fork_agent_query</text>
+
+                <text x="195" y="412" text-anchor="middle" fill="#7a3818">回合真正结束</text>
+                <text x="195" y="433" text-anchor="middle" fill="#55665e" font-size="10">主 UI 回到等待输入</text>
+              </g>
+
+              <!-- side notes -->
+              <g font-size="11" fill="#55665e">
+                <text x="40" y="475">绿 = 主线调用</text>
+                <text x="40" y="492">橘 = fork 返回 / 副作用</text>
+              </g>
+            </g>
+          </svg>
+        </div>
+
+        <div class="diagram-caption">
+          <p>
+            <strong>关键读法：</strong>主线在 stop hook 里是 <em>fire-and-forget</em> 的（<code>void executeExtractMemories(...)</code>），
+            真正把 fork 的输出吸收到文件系统的不是主对话，而是 forked agent 自己写入 memory 目录 —— 所以它能和主对话“异步共存”。
+          </p>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="section-head">
+          <span class="eyebrow">Turn State Machine</span>
+          <h2>Query 单回合状态机：fork 在哪里“插进来”</h2>
+          <p>下面这张图是我基于 <code>src/query.ts</code> 1729 行画的一份单回合状态机。高亮出来的都是可能触发 fork 或本身就是 fork 的位置。</p>
+        </div>
+
+        <div class="diagram">
+          <svg viewBox="0 0 980 580" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Query turn state machine">
+            <defs>
+              <marker id="arr4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+                <path d="M0,0 L10,5 L0,10 Z" fill="#244438"/>
+              </marker>
+              <linearGradient id="fork-hl" x1="0" x2="0" y1="0" y2="1">
+                <stop offset="0" stop-color="#f7e2d2"/>
+                <stop offset="1" stop-color="#eec7a6"/>
+              </linearGradient>
+              <linearGradient id="plain" x1="0" x2="0" y1="0" y2="1">
+                <stop offset="0" stop-color="#fffdf6"/>
+                <stop offset="1" stop-color="#f1e8d4"/>
+              </linearGradient>
+            </defs>
+
+            <g font-family="Avenir Next, sans-serif" font-size="13" fill="#18261f">
+              <!-- Start -->
+              <g>
+                <rect x="30" y="30" width="170" height="56" rx="14" fill="url(#plain)" stroke="rgba(24,38,31,0.2)"/>
+                <text x="115" y="55" text-anchor="middle" font-weight="700">Turn 开始</text>
+                <text x="115" y="74" text-anchor="middle" font-size="11" fill="#55665e">queryLoop 初始化 State</text>
+              </g>
+              <!-- prefetch (fork-like) -->
+              <g>
+                <rect x="240" y="30" width="210" height="56" rx="14" fill="url(#fork-hl)" stroke="rgba(182,84,47,0.4)"/>
+                <text x="345" y="55" text-anchor="middle" font-weight="700">★ startRelevantMemoryPrefetch</text>
+                <text x="345" y="74" text-anchor="middle" font-size="11" fill="#55665e">sideQuery 挑相关 memory</text>
+              </g>
+              <!-- compact check -->
+              <g>
+                <rect x="490" y="30" width="210" height="56" rx="14" fill="url(#plain)" stroke="rgba(24,38,31,0.2)"/>
+                <text x="595" y="55" text-anchor="middle" font-weight="700">token 阈值 / collapse / snip</text>
+                <text x="595" y="74" text-anchor="middle" font-size="11" fill="#55665e">compact/session_memory 跳过</text>
+              </g>
+              <!-- compact fork -->
+              <g>
+                <rect x="740" y="30" width="210" height="56" rx="14" fill="url(#fork-hl)" stroke="rgba(182,84,47,0.4)"/>
+                <text x="845" y="55" text-anchor="middle" font-weight="700">★ autoCompact / microCompact</text>
+                <text x="845" y="74" text-anchor="middle" font-size="11" fill="#55665e">runForkedAgent('compact')</text>
+              </g>
+
+              <!-- API call -->
+              <g>
+                <rect x="30" y="150" width="200" height="60" rx="14" fill="url(#plain)" stroke="rgba(24,38,31,0.2)"/>
+                <text x="130" y="175" text-anchor="middle" font-weight="700">API 流式调用</text>
+                <text x="130" y="194" text-anchor="middle" font-size="11" fill="#55665e">assistant_turn / stream_event</text>
+              </g>
+              <!-- error recovery -->
+              <g>
+                <rect x="260" y="150" width="220" height="60" rx="14" fill="url(#plain)" stroke="rgba(24,38,31,0.2)"/>
+                <text x="370" y="175" text-anchor="middle" font-weight="700">错误恢复分支</text>
+                <text x="370" y="194" text-anchor="middle" font-size="11" fill="#55665e">PTL / media / max_output_tokens</text>
+              </g>
+              <!-- tools -->
+              <g>
+                <rect x="510" y="150" width="220" height="60" rx="14" fill="url(#plain)" stroke="rgba(24,38,31,0.2)"/>
+                <text x="620" y="175" text-anchor="middle" font-weight="700">工具调用批次</text>
+                <text x="620" y="194" text-anchor="middle" font-size="11" fill="#55665e">canUseTool → tool.call()</text>
+              </g>
+              <!-- agent tool fork -->
+              <g>
+                <rect x="760" y="150" width="200" height="60" rx="14" fill="url(#fork-hl)" stroke="rgba(182,84,47,0.4)"/>
+                <text x="860" y="175" text-anchor="middle" font-weight="700">★ Agent Tool 调用</text>
+                <text x="860" y="194" text-anchor="middle" font-size="11" fill="#55665e">runAgent → runForkedAgent</text>
+              </g>
+
+              <!-- attachments consume -->
+              <g>
+                <rect x="30" y="270" width="240" height="60" rx="14" fill="url(#plain)" stroke="rgba(24,38,31,0.2)"/>
+                <text x="150" y="295" text-anchor="middle" font-weight="700">post-tools 附件消费</text>
+                <text x="150" y="314" text-anchor="middle" font-size="11" fill="#55665e">memory prefetch consume / relevant_memories</text>
+              </g>
+              <!-- tool refresh -->
+              <g>
+                <rect x="300" y="270" width="220" height="60" rx="14" fill="url(#plain)" stroke="rgba(24,38,31,0.2)"/>
+                <text x="410" y="295" text-anchor="middle" font-weight="700">tool refresh / queued command</text>
+                <text x="410" y="314" text-anchor="middle" font-size="11" fill="#55665e">MCP reload / skills reload</text>
+              </g>
+              <!-- continue or stop -->
+              <g>
+                <rect x="550" y="270" width="180" height="60" rx="14" fill="url(#plain)" stroke="rgba(24,38,31,0.2)"/>
+                <text x="640" y="295" text-anchor="middle" font-weight="700">是否继续下一轮</text>
+                <text x="640" y="314" text-anchor="middle" font-size="11" fill="#55665e">stop_reason / maxTurns</text>
+              </g>
+              <!-- stop hooks -->
+              <g>
+                <rect x="760" y="270" width="200" height="60" rx="14" fill="url(#plain)" stroke="rgba(24,38,31,0.2)"/>
+                <text x="860" y="295" text-anchor="middle" font-weight="700">handleStopHooks</text>
+                <text x="860" y="314" text-anchor="middle" font-size="11" fill="#55665e">blocking / preventContinuation</text>
+              </g>
+
+              <!-- forks after stop hooks -->
+              <g>
+                <rect x="30" y="390" width="210" height="60" rx="14" fill="url(#fork-hl)" stroke="rgba(182,84,47,0.4)"/>
+                <text x="135" y="415" text-anchor="middle" font-weight="700">★ Extract Memories</text>
+                <text x="135" y="434" text-anchor="middle" font-size="11" fill="#55665e">fire-and-forget fork</text>
+              </g>
+              <g>
+                <rect x="260" y="390" width="210" height="60" rx="14" fill="url(#fork-hl)" stroke="rgba(182,84,47,0.4)"/>
+                <text x="365" y="415" text-anchor="middle" font-weight="700">★ Auto Dream</text>
+                <text x="365" y="434" text-anchor="middle" font-size="11" fill="#55665e">受 lock / 时间门</text>
+              </g>
+              <g>
+                <rect x="490" y="390" width="210" height="60" rx="14" fill="url(#fork-hl)" stroke="rgba(182,84,47,0.4)"/>
+                <text x="595" y="415" text-anchor="middle" font-weight="700">★ Session Memory</text>
+                <text x="595" y="434" text-anchor="middle" font-size="11" fill="#55665e">仅 repl_main_thread</text>
+              </g>
+              <g>
+                <rect x="720" y="390" width="240" height="60" rx="14" fill="url(#fork-hl)" stroke="rgba(182,84,47,0.4)"/>
+                <text x="840" y="415" text-anchor="middle" font-weight="700">★ Prompt Suggestion</text>
+                <text x="840" y="434" text-anchor="middle" font-size="11" fill="#55665e">speculation + main</text>
+              </g>
+
+              <!-- terminal -->
+              <g>
+                <rect x="340" y="510" width="300" height="50" rx="14" fill="url(#plain)" stroke="rgba(24,38,31,0.2)"/>
+                <text x="490" y="533" text-anchor="middle" font-weight="700">Turn 结束 · Terminal</text>
+                <text x="490" y="552" text-anchor="middle" font-size="11" fill="#55665e">return { reason, usage, messages }</text>
+              </g>
+
+              <!-- arrows -->
+              <g stroke="#244438" stroke-width="1.3" fill="none" marker-end="url(#arr4)">
+                <path d="M200,58 L240,58"/>
+                <path d="M450,58 L490,58"/>
+                <path d="M700,58 L740,58"/>
+                <path d="M130,85 L130,150"/>
+                <path d="M230,180 L260,180"/>
+                <path d="M480,180 L510,180"/>
+                <path d="M730,180 L760,180"/>
+                <path d="M620,210 L620,240 L150,240 L150,270"/>
+                <path d="M270,300 L300,300"/>
+                <path d="M520,300 L550,300"/>
+                <path d="M730,300 L760,300"/>
+                <path d="M860,330 L860,360 L135,360 L135,390"/>
+                <path d="M365,450 L365,480 L490,510"/>
+                <path d="M135,450 L135,480 L340,510"/>
+                <path d="M595,450 L595,480 L530,510"/>
+                <path d="M840,450 L840,480 L640,510"/>
+                <!-- loopback to API call -->
+                <path d="M640,330 C640,250 200,240 200,210" stroke-dasharray="4 4"/>
+              </g>
+            </g>
+          </svg>
+        </div>
+
+        <div class="diagram-caption">
+          <p>
+            <strong>读法：</strong>橙色块全部是 fork 点。一次 turn 里最多可能出现
+            <em>prefetch · compact/microCompact · Agent Tool · ExtractMemories · AutoDream · SessionMemory · PromptSuggestion</em>
+            共 7 个 fork 点（不计用户通过 <code>/btw</code> 或 side question 触发的额外 fork）。
+            这解释了为什么 <code>CacheSafeParams</code> 要做得这么严：一旦几个 fork 同时进行又彼此 cache miss，一次 turn 成本就会翻几倍。
+          </p>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="section-head">
+          <span class="eyebrow">Nine Callers, Nine Shapes</span>
+          <h2>同一个基元，九种“定型”</h2>
+          <p>下面这张表只看 <strong>调用方差异化的部分</strong> — 它们共用哪些参数、在哪个维度上偏离模板。</p>
+        </div>
+
+        <div class="table-wrap">
+          <table class="compare-table">
+            <thead>
+              <tr>
+                <th>调用方</th>
+                <th><code>querySource</code></th>
+                <th><code>canUseTool</code></th>
+                <th><code>skipCacheWrite</code></th>
+                <th>特殊取舍</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Extract Memories</td>
+                <td><code>agent:extract_memories</code></td>
+                <td><code>createAutoMemCanUseTool</code></td>
+                <td>false</td>
+                <td>主代理若本轮已写 memory 则跳过（<code>hasMemoryWritesSince</code>）</td>
+              </tr>
+              <tr>
+                <td>Auto Dream</td>
+                <td><code>agent:autodream</code></td>
+                <td><code>createAutoMemCanUseTool</code></td>
+                <td>false</td>
+                <td>需要 consolidation lock + 时间门 + session 数量门</td>
+              </tr>
+              <tr>
+                <td>Session Memory</td>
+                <td><code>session_memory</code></td>
+                <td><code>createMemoryFileCanUseTool</code></td>
+                <td>false</td>
+                <td>只在 <code>querySource === 'repl_main_thread'</code> 的父 turn 里 fork</td>
+              </tr>
+              <tr>
+                <td>Compact / microCompact</td>
+                <td><code>compact</code></td>
+                <td>父 <code>canUseTool</code></td>
+                <td><strong>true</strong></td>
+                <td>只跑一次，结果作为摘要替换前缀；跳过 blocking-limit 检查</td>
+              </tr>
+              <tr>
+                <td>Agent Tool</td>
+                <td><code>agent:&lt;agentType&gt;</code></td>
+                <td>子代理 agent 定义的工具子集</td>
+                <td>false</td>
+                <td>会记录独立 agentId / sidechain transcript，可以 resume</td>
+              </tr>
+              <tr>
+                <td>Agent Summary</td>
+                <td><code>agent_summary</code></td>
+                <td>只读</td>
+                <td>true</td>
+                <td>每 ~30s 触发一次，用极短 prompt 生成 1–2 句进度</td>
+              </tr>
+              <tr>
+                <td>Prompt Suggestion</td>
+                <td><code>prompt_suggestion</code></td>
+                <td>只读</td>
+                <td>true</td>
+                <td>用 <code>saveCacheSafeParams</code> 在每个 stop hook 结束时缓存主线参数</td>
+              </tr>
+              <tr>
+                <td>Speculation</td>
+                <td><code>speculation</code></td>
+                <td>只读 + 可能 requireCanUseTool</td>
+                <td>true</td>
+                <td>不记录 transcript (<code>skipTranscript: true</code>)</td>
+              </tr>
+              <tr>
+                <td>Side Question / /btw</td>
+                <td><code>side_question</code></td>
+                <td>只读</td>
+                <td>true</td>
+                <td>读 <code>getLastCacheSafeParams()</code>，不需要接收参数</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="section-head">
+          <span class="eyebrow">Why It's Hard</span>
+          <h2>想自己写一个类似的东西，要预付哪些代价</h2>
+        </div>
+
+        <div class="card-grid">
+          <article class="card">
+            <h3>1. 一个足够胖的 <code>query()</code></h3>
+            <p>
+              fork 是“再跑一次同样的 query”，所以 <code>query</code> 本身必须能接受 <em>querySource</em> 分流、能被外部注入不同的
+              <em>canUseTool</em>、能在内部针对 compact/session_memory 例外跳过阈值检查。
+              仓库里 <code>query.ts</code> 长达 1729 行，很大一部分就是为了支撑这种可重入。
+            </p>
+          </article>
+          <article class="card">
+            <h3>2. 消息模型要允许“前缀共享”</h3>
+            <p>
+              fork 要能做到“父前缀 + 子 prompt”对齐到缓存 key，就得要求消息对象有稳定的 uuid / tool_use_id / 序列化格式。
+              <code>cloneContentReplacementState</code> 的存在就是为了让 fork 在克隆时不破坏这些 id。
+            </p>
+          </article>
+          <article class="card">
+            <h3>3. 权限系统要可组合</h3>
+            <p>
+              <code>CanUseToolFn</code> 是一个函数接口，而不是一个策略表。这样调用方可以组合多条规则（“REPL 允许 + Read 允许 + Bash 必须只读 + memory 目录内允许 Edit”），
+              而不用在中央配置里提前枚举所有交叉。
+            </p>
+          </article>
+          <article class="card">
+            <h3>4. Telemetry 要从基元层发</h3>
+            <p>
+              <code>tengu_fork_agent_query</code> 是基元自己发的事件，9 个调用方因此自动可审计。
+              如果把 telemetry 留给调用方自己贴，必然出现“某后台代理没有事件”的盲区。
+            </p>
+          </article>
+          <article class="card">
+            <h3>5. <em>默认隔离、显式放权</em></h3>
+            <p>
+              <code>createSubagentContext</code> 的默认值是：UI 回调为 <code>undefined</code>、写入回调为 <code>() =&gt; {}</code>、
+              <code>abortController</code> 是父的 child。这让新写一个 fork 的调用方几乎不可能意外改到主对话。
+            </p>
+          </article>
+          <article class="card">
+            <h3>6. 要为“没拿到结果”也设计行为</h3>
+            <p>
+              <code>MemoryPrefetch</code> 的 <code>consumedOnIteration</code> / <code>settledAt</code>、
+              ExtractMemories 的 fire-and-forget、Session Memory 的 <code>sequential(...)</code> 串行化 — 都是对“没拿到结果也要让主线推进”这种需求做的具体设计。
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="section-head">
+          <span class="eyebrow">How To Learn</span>
+          <h2>推荐阅读顺序</h2>
+          <p>如果你想独立理解这个基元，下面这个顺序是我反复验证过的：</p>
+        </div>
+
+        <div class="step-grid">
+          <article class="step-card">
+            <span class="step-card__index">01</span>
+            <h3>先读接口</h3>
+            <p>只看 <code>CacheSafeParams</code>、<code>ForkedAgentParams</code> 和 <code>SubagentContextOverrides</code> 的类型定义。</p>
+            <div class="ref-list">
+              <span class="ref-label">入口</span>
+              <span class="ref-chip"><code>src/utils/forkedAgent.ts</code></span>
+            </div>
+          </article>
+          <article class="step-card">
+            <span class="step-card__index">02</span>
+            <h3>再读 createSubagentContext</h3>
+            <p>重点看“哪些字段克隆、哪些置空、哪些需要显式 opt-in”。这决定了调用方能做什么、不能做什么。</p>
+            <div class="ref-list">
+              <span class="ref-label">入口</span>
+              <span class="ref-chip"><code>createSubagentContext()</code></span>
+            </div>
+          </article>
+          <article class="step-card">
+            <span class="step-card__index">03</span>
+            <h3>选一个最简调用方</h3>
+            <p><code>services/AgentSummary/agentSummary.ts</code> 最短，能让你在 5 分钟内看到“一个完整的 fork 调用长什么样”。</p>
+            <div class="ref-list">
+              <span class="ref-label">入口</span>
+              <span class="ref-chip"><code>services/AgentSummary/</code></span>
+            </div>
+          </article>
+          <article class="step-card">
+            <span class="step-card__index">04</span>
+            <h3>再看带权限边界的调用方</h3>
+            <p>读 <code>createAutoMemCanUseTool</code>，理解它为什么要 allow REPL + Read/Grep/Glob + 只读 Bash + memory 目录内 Edit/Write。</p>
+            <div class="ref-list">
+              <span class="ref-label">入口</span>
+              <span class="ref-chip"><code>services/extractMemories/extractMemories.ts</code></span>
+            </div>
+          </article>
+          <article class="step-card">
+            <span class="step-card__index">05</span>
+            <h3>读一次“会写入父 UI”的共享 opt-in</h3>
+            <p>看 <code>services/SessionMemory/</code>——它用 <code>sequential(...)</code> 串行化自己，用 <code>saveCacheSafeParams</code> 让后续 /btw 也能热缓存复用。</p>
+            <div class="ref-list">
+              <span class="ref-label">入口</span>
+              <span class="ref-chip"><code>services/SessionMemory/sessionMemory.ts</code></span>
+            </div>
+          </article>
+          <article class="step-card">
+            <span class="step-card__index">06</span>
+            <h3>最后读 compact</h3>
+            <p>它是唯一一个 <code>skipCacheWrite: true</code> + 会跳过 blocking-limit 的调用方。读完你就理解了“例外”为什么要在 query 里就开好口。</p>
+            <div class="ref-list">
+              <span class="ref-label">入口</span>
+              <span class="ref-chip"><code>services/compact/compact.ts</code></span>
+              <span class="ref-chip"><code>src/query.ts:628-648</code></span>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section class="panel panel--dense">
+        <div class="section-head">
+          <span class="eyebrow">One-sentence Takeaway</span>
+          <h2>如果只能带走一句话</h2>
+        </div>
+        <p>
+          <strong>“不要为每个后台能力造一个新的 agent runtime；把 runtime 做成可复用基元，用 <code>CacheSafeParams</code> 把缓存共享变成签名级契约，用 <code>createSubagentContext</code> 把隔离变成默认值。”</strong>
+          这就是 cc-haha-main 最值得学走的一件事，也是这份代码和绝大多数 “LLM app 框架”真正的分水岭。
+        </p>
+      </section>
+    </main>
+
+    <footer class="footer wrap">
+      <p>
+        这一页是 2026-04-18 基于源码抽检重写的深挖版。主页在
+        <a href="./index.html">index.html</a>，
+        运行时概览在 <a href="./runtime.html">runtime.html</a>。
+      </p>
+    </footer>
+  </body>
+</html>

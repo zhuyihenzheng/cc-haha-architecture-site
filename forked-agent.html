@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>cc-haha-main Forked Agent 深掘り</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="wrap topbar__inner">
+        <a class="brand" href="./index.html">cc-haha-main / Architecture Notebook</a>
+        <nav class="topnav">
+          <a href="./index.html">概要</a>
+          <a href="./runtime.html">ランタイム</a>
+          <a href="./memory.html">Memory</a>
+          <a href="./patterns.html">設計パターン</a>
+          <a href="./models.html">モデルと設問</a>
+          <a class="is-active" href="./forked-agent.html">Forked Agent ★</a>
+          <span class="lang-switch">
+            <a class="is-lang-active" href="./forked-agent.html" lang="ja">日本語</a>
+            <a href="./zh/forked-agent.html" lang="zh-CN">中文</a>
+          </span>
+        </nav>
+      </div>
+    </header>
+
+    <main class="wrap stack">
+      <section class="hero panel hero--narrow">
+        <div class="hero__copy">
+          <span class="eyebrow">The Hidden Primitive</span>
+          <h1>このコードベースで最も学ぶ価値が高いのは <code>runForkedAgent</code> という内部 primitive だ。</h1>
+          <p class="lead">
+            表面上は「subagent 機能」に見えますが、実体は
+            <strong>制約付き・cache 共有・状態隔離</strong> をまとめて提供する共通 runtime です。
+            extract memories、session memory、autoDream、compact、Agent Tool などが同じ基盤に乗っています。
+          </p>
+          <div class="callout callout--compact">
+            <p>
+              日本語版は要点を絞った概要です。呼び出し図や SVG 図を含むフル版は
+              <a href="./zh/forked-agent.html">中国語ページ</a> に残しています。
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="section-head">
+          <span class="eyebrow">Why It Matters</span>
+          <h2>この primitive が解いている 4 問題</h2>
+        </div>
+
+        <div class="card-grid card-grid--two">
+          <article class="card">
+            <h3>1. Prompt cache の共有</h3>
+            <p>背景能力ごとに別 runtime を作ると cache hit が壊れます。forked agent は親 turn と cache key を合わせるための契約を持ちます。</p>
+          </article>
+
+          <article class="card">
+            <h3>2. 状態の隔離</h3>
+            <p>background agent は主対話の file cache、abort、UI callback を勝手に触れません。既定値は clone か no-op です。</p>
+          </article>
+
+          <article class="card">
+            <h3>3. 権限境界の使い分け</h3>
+            <p>各呼び出し側が <code>canUseTool</code> を持ち込みます。memory 系は read-heavy、Agent Tool は agent 定義の subset、compact は親権限を受け継ぎます。</p>
+          </article>
+
+          <article class="card">
+            <h3>4. telemetry の統一</h3>
+            <p>usage 累計、sidechain transcript、fork telemetry を基元側でまとめるので、各呼び出し側が監視を作り直さずに済みます。</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="section-head">
+          <span class="eyebrow">The Contract</span>
+          <h2><code>CacheSafeParams</code> が事実上の契約になっている</h2>
+          <p>重要なのは関数名より型です。この型が、何を親から継承しないと cache hit が崩れるかを示しています。</p>
+        </div>
+
+        <article class="card impl-card">
+          <h3>親と共有すべき 5 つの束</h3>
+          <pre class="code-block"><code>export type CacheSafeParams = {
+  /** System prompt - must match parent for cache hits */
+  systemPrompt: SystemPrompt
+  /** User context - prepended to messages, affects cache */
+  userContext: { [k: string]: string }
+  /** System context - appended to system prompt, affects cache */
+  systemContext: { [k: string]: string }
+  /** Tool use context containing tools, model, and other options */
+  toolUseContext: ToolUseContext
+  /** Parent context messages for prompt cache sharing */
+  forkContextMessages: Message[]
+}</code></pre>
+          <p class="impl-note">
+            <strong>読み方:</strong> これは単なる引数型ではなく、「何が cache key の一部か」を示す設計文書です。
+            特に <code>toolUseContext.options</code> の変更は、thinking budget を含めて cache miss の原因になります。
+          </p>
+        </article>
+      </section>
+
+      <section class="panel">
+        <div class="section-head">
+          <span class="eyebrow">Isolation</span>
+          <h2>実体は「もう一度 query を走らせる」こと</h2>
+          <p>forked agent は別世界ではありません。同じ <code>query()</code> 状態機に、制限付きの subagent context を与えて再入させています。</p>
+        </div>
+
+        <article class="card impl-card">
+          <h3><code>runForkedAgent()</code> の骨格</h3>
+          <pre class="code-block"><code>export async function runForkedAgent({
+  promptMessages,
+  cacheSafeParams,
+  canUseTool,
+  querySource,
+  forkLabel,
+  overrides,
+}: ForkedAgentParams): Promise&lt;ForkedAgentResult&gt; {
+  const { systemPrompt, userContext, systemContext, toolUseContext,
+          forkContextMessages } = cacheSafeParams
+
+  const isolatedToolUseContext = createSubagentContext(toolUseContext, overrides)
+  const initialMessages: Message[] = [...forkContextMessages, ...promptMessages]
+
+  try {
+    for await (const message of query({
+      messages: initialMessages,
+      systemPrompt, userContext, systemContext,
+      canUseTool,
+      toolUseContext: isolatedToolUseContext,
+      querySource,
+    })) {
+      // usage accumulation / transcript / callbacks
+    }
+  } finally {
+    isolatedToolUseContext.readFileState.clear()
+    initialMessages.length = 0
+  }
+}</code></pre>
+          <p class="impl-note">
+            <strong>読み方:</strong> subagent とは、新しい runtime を作ることではなく、
+            <code>querySource</code> と <code>canUseTool</code> を差し替えた同じ turn engine を再利用することです。
+          </p>
+        </article>
+      </section>
+
+      <section class="panel">
+        <div class="section-head">
+          <span class="eyebrow">Nine Shapes</span>
+          <h2>同じ基元でも呼び出し側で性格が変わる</h2>
+        </div>
+
+        <div class="table-wrap">
+          <table class="compare-table">
+            <thead>
+              <tr>
+                <th>呼び出し側</th>
+                <th><code>querySource</code></th>
+                <th><code>canUseTool</code></th>
+                <th>特徴</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Extract Memories</td>
+                <td><code>agent:extract_memories</code></td>
+                <td><code>createAutoMemCanUseTool</code></td>
+                <td>主代理がすでに書いた turn ではスキップする。</td>
+              </tr>
+              <tr>
+                <td>Auto Dream</td>
+                <td><code>agent:autodream</code></td>
+                <td><code>createAutoMemCanUseTool</code></td>
+                <td>lock、時間門、session 数条件を通ったときだけ動く。</td>
+              </tr>
+              <tr>
+                <td>Session Memory</td>
+                <td><code>session_memory</code></td>
+                <td><code>createMemoryFileCanUseTool</code></td>
+                <td>親 turn が <code>repl_main_thread</code> のときだけ fork する。</td>
+              </tr>
+              <tr>
+                <td>Compact</td>
+                <td><code>compact</code></td>
+                <td>親 <code>canUseTool</code></td>
+                <td><code>skipCacheWrite: true</code> の代表例。</td>
+              </tr>
+              <tr>
+                <td>Agent Tool</td>
+                <td><code>agent:&lt;agentType&gt;</code></td>
+                <td>agent 定義の tool subset</td>
+                <td>resume 可能な subagent として使われる。</td>
+              </tr>
+              <tr>
+                <td>Prompt Suggestion / Speculation</td>
+                <td><code>prompt_suggestion</code> / <code>speculation</code></td>
+                <td>基本は read-only</td>
+                <td>主対話をブロックしない観測・提案系。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="section-head">
+          <span class="eyebrow">Reading Order</span>
+          <h2>これを理解するための順番</h2>
+        </div>
+
+        <div class="step-grid">
+          <article class="step-card">
+            <span class="step-card__index">01</span>
+            <h3>型から読む</h3>
+            <p><code>CacheSafeParams</code>、<code>ForkedAgentParams</code>、<code>SubagentContextOverrides</code> を先に見る。</p>
+          </article>
+
+          <article class="step-card">
+            <span class="step-card__index">02</span>
+            <h3><code>createSubagentContext</code> を読む</h3>
+            <p>何が clone され、何が切断され、何が opt-in 共有なのかを確認する。</p>
+          </article>
+
+          <article class="step-card">
+            <span class="step-card__index">03</span>
+            <h3>最小の呼び出し側を見る</h3>
+            <p><code>services/AgentSummary/agentSummary.ts</code> は最短で、template が掴みやすい。</p>
+          </article>
+
+          <article class="step-card">
+            <span class="step-card__index">04</span>
+            <h3>権限が厳しい呼び出し側へ進む</h3>
+            <p><code>extractMemories</code> と <code>createAutoMemCanUseTool</code> を読むと、設計意図が一気に見えます。</p>
+          </article>
+
+          <article class="step-card">
+            <span class="step-card__index">05</span>
+            <h3>最後に compact を読む</h3>
+            <p>例外処理がなぜ query 本体に必要なのかが、ここで一番よくわかります。</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="panel panel--dense">
+        <div class="section-head">
+          <span class="eyebrow">One Sentence</span>
+          <h2>一言で言うなら</h2>
+        </div>
+        <p>
+          背景機能ごとに新しい agent runtime を作るのではなく、
+          <strong>共通 runtime を primitive 化し、cache 契約と隔離既定値で再利用できるようにした</strong>。
+          これがこのコードベースの最も硬い学びです。
+        </p>
+      </section>
+    </main>
+
+    <footer class="footer wrap">
+      <p>図付きの詳細中国語版は <a href="./zh/forked-agent.html">zh/forked-agent.html</a> にあります。</p>
+    </footer>
+  </body>
+</html>
