@@ -1,9 +1,9 @@
 .diagram {
-  margin-top: 0.5rem;
-  padding: 16px;
+  margin-top: 0.6rem;
+  padding: 20px;
   border-radius: var(--radius-sm);
-  border: 1px solid var(--line);
-  background: rgba(255, 255, 255, 0.62);
+  border: 1px solid var(--border-warm);
+  background: var(--parchment);
   overflow-x: auto;
 }
 
@@ -15,35 +15,34 @@
 }
 
 .diagram-caption {
-  margin-top: 14px;
-  padding: 14px 16px;
+  margin-top: 16px;
+  padding: 18px 20px;
   border-radius: var(--radius-sm);
-  background:
-    linear-gradient(135deg, rgba(36, 68, 56, 0.06), rgba(182, 84, 47, 0.06)),
-    var(--panel-strong);
-  border: 1px solid var(--line);
+  background: var(--ivory);
+  border: 1px solid var(--border-cream);
+  border-left: 3px solid var(--terracotta);
 }
 
 .diagram-caption p {
   margin: 0;
-  color: var(--ink);
+  color: var(--near-black);
+  line-height: 1.65;
 }
 
 .diagram-caption p + p {
-  margin-top: 0.6rem;
+  margin-top: 0.7rem;
 }
 
 .topnav .is-active {
-  font-weight: 600;
+  font-weight: 500;
 }
 
-/* keep the deep-dive panel spacing compact */
 .panel + .panel {
   /* inherits from .stack gap */
 }
 
 @media (max-width: 700px) {
   .diagram {
-    padding: 10px;
+    padding: 12px;
   }
 }
